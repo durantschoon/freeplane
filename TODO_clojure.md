@@ -429,12 +429,18 @@ Clojure work.
 - [ ] **CIDER is the primary client** (Durant, Spacemacs, 2026-11-30). Plain
   nREPL gives CIDER evaluation and the REPL buffer but not completion,
   docs or stacktrace navigation; those need `cider/cider-nrepl` middleware
-  on the server side. Decide early: bundle `cider-nrepl` behind a second
-  preference (`clojure_nrepl_cider_middleware`, default off, adds the
-  `cider.nrepl/cider-middleware` handler), or keep the server plain. Also
-  write `.nrepl-port` into the directory CIDER's `cider-connect` is run from
-  only if asked; the default is `<userfpdir>/nrepl-port`, and the port shows
-  in the Freeplane log.
+  on the server side. **Decision (Durant, 2026-11-30): bundle it.**
+  `cider/cider-nrepl` (EPL, current 0.5x line; check the version CIDER in
+  Spacemacs expects) goes in as a `lib` next to `nrepl`, loaded only when
+  the preference `clojure_nrepl_cider_middleware` is true (default false).
+  When on, the service starts the server with
+  `(nrepl.server/default-handler #'cider.nrepl/cider-middleware)`; when
+  off, with the plain default handler. Requiring `cider.nrepl` is slow and
+  must happen on the service thread, never on the EDT. Note the plugin jar
+  grows by the middleware's transitive deps (orchard, compliment, etc.);
+  acceptable for a dev-only feature, revisit before the upstream PR. The
+  port file default is `<userfpdir>/nrepl-port`, and the port shows in the
+  Freeplane log.
 - [ ] **`ClojureNreplService`** (plain class, no OSGi, testable):
   `start(bindAddress, port)`, `stop()`, `isRunning()`, `boundPort()`.
   Refuses any bind address that is not loopback. `port 0` means ephemeral.
@@ -461,7 +467,8 @@ Clojure work.
 - [ ] **Tests** (`ClojureNreplServiceTest`, Java 8): starts on an ephemeral
   port; an nREPL client evaluates `(+ 1 2)` and gets `3`; `stop()` closes the
   port and removes the port file; a non-loopback bind throws before any
-  socket opens. A `clojure.test` for `freeplane.repl` with a stub controller.
+  socket opens; with the middleware preference on, a `describe` op lists
+  `complete` among the server's ops, and with it off it does not. A `clojure.test` for `freeplane.repl` with a stub controller.
 - [ ] **Agent client and first use** (private-extensions, not the fork):
   `scripts/freeplane_nrepl.clj` for Babashka (`bencode.core` is built in),
   sending one form and printing the value; then
@@ -471,8 +478,9 @@ Clojure work.
   Clojure layer, holy-mode: `M-x cider-connect-clj`) to the port;
   `(fp/text (repl/current-node))` returns the selected node's text; the
   ported tidy script, sent by the Babashka client, hides attributes, sets the
-  child gaps and bolds entries in one undo step; `FREEPLANE_PERMISSIONS.md`
-  lists the new switch. Decide at Phase 4 whether nREPL stays in the
+  child gaps and bolds entries in one undo step; with the middleware on,
+  completion and `cider-doc` work in the connected buffer;
+  `FREEPLANE_PERMISSIONS.md` lists both switches. Decide at Phase 4 whether nREPL stays in the
   upstream PR or ships only on the fork.
 
 - [ ] **nREPL server** for live Clojure development (dev-only, preference-gated) — see C1
