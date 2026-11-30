@@ -33,7 +33,7 @@ point `JAVA_HOME` at a full JDK and pass
 | 3 — Developer experience | Helper ns, proxy-API examples, `.clj` highlighting, GenericScript test, docs | A3, A4 — done (stages 06-10) |
 | 4 — Upstream PR | Clojure plugin only, against `1.13.x` | — |
 | 5 — Rama plugin | Separate optional plugin, managed runtime, module registry, facade | Part B |
-| Later | nREPL, add-on JARs, editor actions | Part C |
+| Later | nREPL (C1, stage 11 proposed), add-on JARs, editor actions | Part C |
 
 Each phase: extract logic into testable classes first, test it, then wire it in (see `CLAUDE.md`).
 Check fit with upstream 1.13.x scripting additions (MCP, script AI calls) during Phase 1.
@@ -411,7 +411,62 @@ freeplane_plugin_rama/
 
 ## Part C — Other future work
 
-- [ ] **nREPL server** for live Clojure development (dev-only, preference-gated)
+### C1 — nREPL server (proposed stage 11)
+
+Written 2026-11-30 after a day of driving the open map through the 1.13 AI
+plugin's MCP server, which runs Groovy only (`text/x-freeplane-script-groovy`
+is a constant in `freeplane_plugin_ai`). Clojure needs its own live channel,
+and it should serve two clients at once: Durant at a REPL prompt (CIDER from
+Spacemacs, or `clj -M -m nrepl.cmdline --connect`) and an agent evaluating
+forms programmatically. One socket replaces the MCP-plus-Groovy path for
+Clojure work.
+
+**Prerequisite:** the plugin bundle loads in the running app (orb-guix entry
+`ps-1x06`, the manual preflight). Do that first; this stage builds on it.
+
+- [ ] **Dependency.** `nrepl/nrepl` (1.3.x, EPL) as a `lib` in
+  `freeplane_plugin_clojure/build.gradle`, bundled like `org.clojure:clojure`.
+  Nothing else; no CIDER middleware in the plugin (users add it client-side).
+- [ ] **`ClojureNreplService`** (plain class, no OSGi, testable):
+  `start(bindAddress, port)`, `stop()`, `isRunning()`, `boundPort()`.
+  Refuses any bind address that is not loopback. `port 0` means ephemeral.
+  Writes the bound port to `<userfpdir>/nrepl-port` on start and deletes it
+  on stop, so a client can find it without reading the log.
+- [ ] **Activator wiring.** Start on plugin activation when preference
+  `clojure_nrepl_enabled` is true (default false); port from
+  `clojure_nrepl_port` (default 7888); stop on deactivation. Preference page
+  entries plus `Resources_en.properties` keys; the label says plainly that
+  the REPL runs with the user's rights and is for development.
+- [ ] **`freeplane.repl` namespace** so a session has what scripts get from
+  `GenericScript` bindings, resolved per call rather than captured:
+  `(controller)`, `(current-map)`, `(current-node)`, `(selected-nodes)`,
+  `(on-edt f)` (`SwingUtilities.invokeAndWait`; every mutation goes through
+  it), `(transaction! name f)` (one undo step via the controller's undo
+  transaction). Auto-alias `fp` (`freeplane.script`) in the REPL `user` ns
+  the way scripts get it.
+- [ ] **Permissions decision (human).** REPL evaluation bypasses
+  `ScriptingPermissions`; the gate is the preference, loopback binding and
+  the OS user. Either accept that for a dev-only feature, or run each
+  evaluation under the Scripting page's permission set. Record the choice in
+  `docs/DECISIONS.md` and the switch in
+  `private-extensions/docs/FREEPLANE_PERMISSIONS.md`.
+- [ ] **Tests** (`ClojureNreplServiceTest`, Java 8): starts on an ephemeral
+  port; an nREPL client evaluates `(+ 1 2)` and gets `3`; `stop()` closes the
+  port and removes the port file; a non-loopback bind throws before any
+  socket opens. A `clojure.test` for `freeplane.repl` with a stub controller.
+- [ ] **Agent client and first use** (private-extensions, not the fork):
+  `scripts/freeplane_nrepl.clj` for Babashka (`bencode.core` is built in),
+  sending one form and printing the value; then
+  `private-extensions/scripts/tidy_problem_stack.groovy` ported to Clojure as
+  the acceptance run.
+- [ ] **Acceptance.** `cider-connect` from Spacemacs to the port;
+  `(fp/text (repl/current-node))` returns the selected node's text; the
+  ported tidy script, sent by the Babashka client, hides attributes, sets the
+  child gaps and bolds entries in one undo step; `FREEPLANE_PERMISSIONS.md`
+  lists the new switch. Decide at Phase 4 whether nREPL stays in the
+  upstream PR or ships only on the fork.
+
+- [ ] **nREPL server** for live Clojure development (dev-only, preference-gated) — see C1
 - [ ] **Clojure add-on JAR support** via existing script classpath machinery
 - [ ] **Dedicated Clojure script editor actions** only if JSR-223 + generic script editor is insufficient
 
