@@ -426,7 +426,15 @@ Clojure work.
 
 - [ ] **Dependency.** `nrepl/nrepl` (1.3.x, EPL) as a `lib` in
   `freeplane_plugin_clojure/build.gradle`, bundled like `org.clojure:clojure`.
-  Nothing else; no CIDER middleware in the plugin (users add it client-side).
+- [ ] **CIDER is the primary client** (Durant, Spacemacs, 2026-11-30). Plain
+  nREPL gives CIDER evaluation and the REPL buffer but not completion,
+  docs or stacktrace navigation; those need `cider/cider-nrepl` middleware
+  on the server side. Decide early: bundle `cider-nrepl` behind a second
+  preference (`clojure_nrepl_cider_middleware`, default off, adds the
+  `cider.nrepl/cider-middleware` handler), or keep the server plain. Also
+  write `.nrepl-port` into the directory CIDER's `cider-connect` is run from
+  only if asked; the default is `<userfpdir>/nrepl-port`, and the port shows
+  in the Freeplane log.
 - [ ] **`ClojureNreplService`** (plain class, no OSGi, testable):
   `start(bindAddress, port)`, `stop()`, `isRunning()`, `boundPort()`.
   Refuses any bind address that is not loopback. `port 0` means ephemeral.
@@ -459,7 +467,8 @@ Clojure work.
   sending one form and printing the value; then
   `private-extensions/scripts/tidy_problem_stack.groovy` ported to Clojure as
   the acceptance run.
-- [ ] **Acceptance.** `cider-connect` from Spacemacs to the port;
+- [ ] **Acceptance.** `cider-connect-clj` from Spacemacs (`, s c` in the
+  Clojure layer, holy-mode: `M-x cider-connect-clj`) to the port;
   `(fp/text (repl/current-node))` returns the selected node's text; the
   ported tidy script, sent by the Babashka client, hides attributes, sets the
   child gaps and bolds entries in one undo step; `FREEPLANE_PERMISSIONS.md`
