@@ -458,12 +458,14 @@ Clojure work.
   it), `(transaction! name f)` (one undo step via the controller's undo
   transaction). Auto-alias `fp` (`freeplane.script`) in the REPL `user` ns
   the way scripts get it.
-- [ ] **Permissions decision (human).** REPL evaluation bypasses
-  `ScriptingPermissions`; the gate is the preference, loopback binding and
-  the OS user. Either accept that for a dev-only feature, or run each
-  evaluation under the Scripting page's permission set. Record the choice in
-  `docs/DECISIONS.md` and the switch in
-  `private-extensions/docs/FREEPLANE_PERMISSIONS.md`.
+- [x] **Permissions decision (human, Durant, 2026-11-30): run each
+  evaluation under the Scripting page's permission set.** A REPL form gets
+  exactly what a Scripts-menu script would get at that moment, re-read before
+  every form; the REPL preference, loopback binding and OS user are not the
+  gate. Rationale, the enforcement mechanism, the two public methods this
+  adds to `ScriptClassLoader`, and the sub-decisions (no Ask dialog per form)
+  are `docs/DECISIONS.md` D-001; the stage 11 prompt carries the design.
+  `private-extensions/docs/FREEPLANE_PERMISSIONS.md` names the switches.
 - [ ] **Tests** (`ClojureNreplServiceTest`, Java 8): starts on an ephemeral
   port; an nREPL client evaluates `(+ 1 2)` and gets `3`; `stop()` closes the
   port and removes the port file; a non-loopback bind throws before any

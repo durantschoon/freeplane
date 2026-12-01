@@ -6,6 +6,8 @@ Needs: Clojars reachable, `curl -sI https://repo.clojars.org/ | head -1` prints 
 `ls -d /gnu/store/*openjdk-25*-jdk | head -1` prints a path.
 
 Read `docs/stages/README.md` first (gates, guardrails, worktree setup), then `TODO_clojure.md` Part C1, then
+`docs/DECISIONS.md` D-001 (the permission model this stage implements; its "How Freeplane enforces" section names
+the script-plugin code to read), then
 `freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/ClojureUserNamespace.java` (how `user` gets the
 `fp` alias), `ClojureTestRunner.java` (how `clojure.test` namespaces run, including the context class loader it sets),
 and `freeplane_plugin_ai/src/main/java/org/freeplane/plugin/ai/Activator.java:113-130` (the current pattern for a
@@ -43,11 +45,17 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
    `isValid()`, `settings()`, `problem()`; no exceptions for bad input). Invalid: port not an integer, port
    outside 0..65535. Missing values are the defaults below. No I/O, no `ResourceController`, no Clojure calls.
 3. **Service, imperative shell.** `ClojureNreplService` (package-private final class): constructor takes
-   `NreplSettings`, the directory for the port file (`java.io.File`), and the `ClassLoader` to set as the thread
-   context class loader while touching Clojure (pass `ClojureNreplService.class.getClassLoader()` from the Activator,
-   the plugin bundle's loader). Methods: `start()`, `stop()`, `isRunning()`, `boundPort()`.
+   `NreplSettings`, the directory for the port file (`java.io.File`), the `ClassLoader` that can see the plugin's
+   jars (pass `ClojureNreplService.class.getClassLoader()` from the Activator, the plugin bundle's loader), and a
+   `PermissionSource` (item 3b). Methods: `start()`, `stop()`, `isRunning()`, `boundPort()`.
    - `start()` runs the server start on a dedicated non-daemon thread named `clojure-nrepl` and returns after the
      server is up or has failed, with a bounded wait (state the bound in the report). Never on the Swing EDT.
+   - The `clojure-nrepl` thread's context class loader, for the whole server start including the `require`s below,
+     is `ScriptClassLoader.createClassLoader(pluginLoader)` (item 3b adds that factory), created once per service
+     and kept in a field. nREPL parents every session's `DynamicClassLoader` on the context class loader of the
+     thread that created the session, which descends from this one, so each class the REPL compiles has the
+     `ScriptClassLoader` in its chain and `ScriptingPolicy` governs it (D-001). Assumption `A-nrepl-session-loader`
+     (*assumed*): nREPL 1.8 does inherit the context class loader this way; its watcher is test 3b below.
    - Bind address is always `127.0.0.1`; there is no setting for it. The class has no way to bind elsewhere.
    - Before starting the server, call `ClojureUserNamespace.get()` so the `user` namespace exists with `fp` (and the
      `repl` alias from item 5) before the first session attaches; a `ScriptException` from it is a start failure.
@@ -63,6 +71,30 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
    - Environment assumption, named `A-nrepl-osgi-classload` (*assumed*): the plugin bundle's class loader can load
      `nrepl.*` and `cider.nrepl.*` namespaces from the bundled jars. The watcher is the severe log line above (it
      names the namespace and loader); its test asserts on that line's content, not on a proxy.
+3b. **Permissioned evaluation** (D-001: a REPL form runs with exactly the permission set a Scripts-menu script
+   gets at that moment).
+   - `freeplane_plugin_script`: `ScriptClassLoader` gains two public methods and nothing else changes in that
+     plugin. `public static ScriptClassLoader createClassLoader(ClassLoader parent)`: the existing factory with
+     the parent supplied; the existing no-argument factory calls it with `GenericScript.class.getClassLoader()`.
+     `public void applyPermissions(ScriptingPermissions permissions)`: calls the existing `setSecurityManager`
+     with `permissions.getScriptingSecurityManager()`, so the package-private types stay package-private.
+   - `PermissionSource` (package-private interface in `org.freeplane.plugin.clojure`, one method
+     `ScriptingPermissions current()`). The Activator passes one that returns
+     `new ScriptingPermissions(ResourceController.getResourceController().getSecuredProperties())`; tests pass
+     stubs.
+   - nREPL middleware `freeplane.repl/wrap-permissions`, declared with `nrepl.middleware/set-descriptor!` to run
+     before `#'nrepl.middleware.interruptible-eval/interruptible-eval` and `#'nrepl.middleware.load-file/wrap-load-file`.
+     For every `eval` and `load-file` message it calls the service's refresh hook (a `clojure.lang.IFn` the service
+     stores in a well-known var `freeplane.repl/*refresh-permissions*` before starting the server), which does
+     `scriptClassLoader.applyPermissions(permissionSource.current())`, then passes the message on unchanged. Both
+     handlers from item 3 are built with this middleware added to the default stack (`nrepl.server/default-handler`
+     takes extra middleware; for the CIDER handler, add it to `cider.nrepl/cider-middleware` before building).
+   - "Script execution enabled" is the `maybe_boolean` property `execute_scripts_without_asking`: `true` is Yes,
+     `false` is No, `ask` is Ask (`freeplane_plugin_script/.../defaults.properties`, `preferences.xml`). `start()`
+     reads it once through a second `PermissionSource` method, `String scriptExecutionSetting()`. `false`: the
+     server does not start and `LogUtils.info` says `Clojure nREPL server not started: script execution is
+     disabled`. `true` or `ask`: start; no dialog per form (D-001 sub-decision).
+   - Not enforced here, by decision: the signed-script bypass and "Permit AI requests". The README says so.
 4. **Activator wiring.** `Activator.start` registers an `IModeControllerExtensionProvider` for
    `MModeController.MODENAME`, as the AI plugin does. Its `installExtension`:
    loads `defaults.properties` into `ResourceController.addDefaults`; loads `preferences.xml` into
@@ -78,8 +110,9 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
    - `freeplane/src/viewer/resources/translations/Resources_en.properties`: keys `OptionPanel.separator.clojure=Clojure`,
      `OptionPanel.clojure_nrepl_enabled`, `.tooltip`, `OptionPanel.clojure_nrepl_port`, `.tooltip`,
      `OptionPanel.clojure_nrepl_cider_middleware`, `.tooltip`. The enabled tooltip states: development feature;
-     listens on localhost only; evaluation runs with the user's rights and is not subject to the Scripting
-     permissions; takes effect after restart. English only; add the keys next to the existing `OptionPanel.clojure`
+     listens on localhost only; every evaluation runs under the Scripting preferences' permission set, exactly as a
+     script from the Scripts menu does, and turning this on is the consent that the Scripts menu asks for per
+     script; takes effect after restart. English only; add the keys next to the existing `OptionPanel.clojure`
      or `OptionPanel.separator.*` entries, keeping the file's ordering convention.
 5. **`freeplane.repl` namespace**, `src/main/resources/freeplane/repl.clj`, accrete-only like `freeplane.script`,
    docstrings on every public function:
@@ -93,6 +126,7 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
      `(Controller/getCurrentModeController)` cast to `MModeController` (the pattern in
      `freeplane_plugin_script/.../ExecuteScriptAction.java:101-102`), `commit` on success, `rollback` then rethrow on
      any `Throwable`; returns `f`'s value.
+   - `wrap-permissions` and `*refresh-permissions*` from item 3b live here too, after the functions above.
    - `ClojureUserNamespace.createUserNamespace` additionally requires `freeplane.repl` and aliases it as `repl`,
      in the same guarded block as `fp`. A failure to load `freeplane.repl` is reported the way an `fp` failure is.
 6. **Tests.**
@@ -112,7 +146,24 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
      6. port in use: start a `java.net.ServerSocket` on a free port first, then a service on that port:
         `isRunning()` false, and the severe log line names `127.0.0.1:<port>` (capture through `LogUtils` the way an
         existing test does, or by temporarily adding a `java.util.logging.Handler` to the logger `LogUtils` writes to;
-        say which).
+        say which);
+     7. (3b, watcher for `A-nrepl-session-loader`) a session evaluating
+        `(loop [l (.getContextClassLoader (Thread/currentThread))] (cond (nil? l) nil (instance? org.freeplane.plugin.script.ScriptClassLoader l) true :else (recur (.getParent l))))`
+        returns `true`;
+     8. (3b) with a stub `PermissionSource` whose flags all start false, evaluate one form, then
+        `scriptClassLoader.implies(new FilePermission("/x", "read"))` is false; flip the stub's read flag, evaluate
+        another form, and it is true: the refresh happens per evaluation, through the middleware, not at start;
+     9. (3b) with a stub reporting `scriptExecutionSetting()` of `"false"`, `start()` leaves `isRunning()` false and
+        logs the not-started line; `"ask"` starts;
+     10. (3b, enforcement) with a `SecurityManager` installed for the test and `ScriptingPolicy` in place the way
+        `freeplane_plugin_script`'s own tests arrange it (if none does, say so and use
+        `ScriptingPolicy.installRestrictingPolicy()` plus `System.setSecurityManager(new SecurityManager())`),
+        `(slurp "<temp file>")` with read denied fails with `java.security.AccessControlException` in the eval
+        error, and succeeds with read allowed. `Assume` the manager can be installed; on a JDK that refuses
+        (24+), the test skips and the report says so under Gate results.
+   - `ScriptClassLoaderTest` (JUnit, `freeplane_plugin_script`): `createClassLoader(parent)` has that parent;
+     `applyPermissions` with all four flags off makes `implies(FilePermission("/x","read"))` false, with read on
+     true, with all four on `implies(AllPermission)` true.
    - `src/test/resources/freeplane/repl_test.clj` (`freeplane.repl-test`, added to `TEST_NAMESPACES` in
      `ClojureTestRunner.java`): `on-edt` runs its function on the EDT (`SwingUtilities/isEventDispatchThread`
      observed inside `f` is true from a non-EDT caller and the value comes back); an exception thrown inside `f`
@@ -122,14 +173,18 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
 7. **README.** `freeplane_plugin_clojure/README.md` gains a "Live REPL" section under 60 lines: the three
    preferences, the port file, connecting from CIDER (`M-x cider-connect-clj`, host `localhost`, the port from the
    file) and from a terminal (`clj -M -m nrepl.cmdline --connect --port <port>`), what `repl/on-edt` and
-   `repl/transaction!` are for, and the security note from the tooltip.
+   `repl/transaction!` are for, and the security note: evaluations run under the Scripting preferences, changes
+   there apply at the next form, "Script execution enabled: No" keeps the server down, and neither the signed-script
+   bypass nor "Permit AI requests" applies to the REPL (D-001).
 
 ## Allowed files
 
 - `build.gradle` (root; only the Clojars repository line)
 - `freeplane_plugin_clojure/build.gradle` (only the two `lib` lines)
-- `freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/{Activator,NreplSettings,ClojureNreplService}.java`
-  (`Activator` edited; the other two new)
+- `freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/{Activator,NreplSettings,ClojureNreplService,PermissionSource}.java`
+  (`Activator` edited; the other three new)
+- `freeplane_plugin_script/src/main/java/org/freeplane/plugin/script/ScriptClassLoader.java` (only the two public
+  methods from item 3b) and `freeplane_plugin_script/src/test/java/org/freeplane/plugin/script/ScriptClassLoaderTest.java` (new)
 - `freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/ClojureUserNamespace.java` (only the
   `freeplane.repl` require and `repl` alias)
 - `freeplane_plugin_clojure/src/main/resources/org/freeplane/plugin/clojure/{defaults.properties,preferences.xml}` (new)
@@ -141,7 +196,8 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
 - `freeplane_plugin_clojure/README.md` (the new section only)
 - `docs/stages/stage-11-REPORT.md` (new)
 
-`script.clj`, `fences.clj`, the engine classes and `TODO_clojure.md` are not yours.
+`script.clj`, `fences.clj`, the engine classes, `GenericScript`, `ScriptingPermissions`, `ScriptingSecurityManager`
+and `TODO_clojure.md` are not yours.
 
 ## Unspecified behaviour you must decide and disclose
 
@@ -157,12 +213,14 @@ plugin that registers an `IModeControllerExtensionProvider`, loads `defaults.pro
   with the script plugin still at 99/99. Baseline both before your change in the same worktree (`cleanTest` first).
 - Deploy gate: `BIN/plugins/org.freeplane.plugin.clojure/lib/` lists the nrepl and cider-nrepl jars (and whatever
   they pull in); paste the listing.
-- `git grep -n 'ScriptingPermissions' -- freeplane_plugin_clojure` returns nothing (the REPL is deliberately outside
-  them; this gate catches an accidental half-integration).
+- `git grep -n 'ScriptingPermissions' -- freeplane_plugin_clojure` hits only `PermissionSource.java`,
+  `ClojureNreplService.java`, `Activator.java` and their tests: the REPL reaches the permissions through
+  `ScriptClassLoader.applyPermissions` and nowhere else.
 - Java 8 API gate is clean for the Java you wrote. Also record the highest class-file major version inside the two
   new jars (`unzip -p <jar> <some .class> | od -An -tx1 -N8`, or Python `zipfile`): if it is above 52, say so under
   Deviations; do not try to fix it.
-- Nothing in the change touches `ScriptingPermissions`, `GenericScript`, or the script engine.
+- `git diff --stat -- freeplane_plugin_script` lists only `ScriptClassLoader.java` and `ScriptClassLoaderTest.java`;
+  `GenericScript`, `ScriptingPermissions`, `ScriptingSecurityManager` and the script engine are untouched.
 
 ## Commit
 
@@ -178,13 +236,17 @@ Sections: Summary; Files changed; Gate results (baseline and final, exact comman
 versions resolved); Decisions on unspecified behaviour; Deviations; Open questions; **Manual acceptance (for the
 coordinator and user, not run by you)**: start Freeplane with `clojure_nrepl_enabled=true`, confirm the log line and
 the port file, `M-x cider-connect-clj` from Spacemacs, evaluate `(fp/text (repl/current-node))` on a selected node,
-then run a `repl/transaction!` that sets an attribute and undo it with one Ctrl+Z; repeat with the middleware on and
-confirm completion works in the CIDER buffer.
+then run a `repl/transaction!` that sets an attribute and undo it with one Ctrl+Z; with "Permit file/read
+operations" off, `(slurp "/etc/hosts")` fails with a security error, and succeeds after turning it on with no
+restart; with "Script execution enabled" set to No and a restart, the log shows the not-started line and the port
+file is absent; repeat the connection with the middleware on and confirm completion works in the CIDER buffer.
 
 ## Blocked protocol
 
 Stop, commit nothing, and write the report with a `BLOCKED` section (exact output, the decision you need) if:
 `nrepl` or `cider-nrepl` cannot be resolved from Clojars through the existing Gradle setup; `cider.nrepl` cannot be
 required inside the test JVM (classpath or Clojure-version conflict with 1.12.2); the OSGi bundle fails to resolve
-after adding the jars (Deploy gate); or `invokeAndWait` cannot run in the test JVM even headless. Do not vendor
+after adding the jars (Deploy gate); `invokeAndWait` cannot run in the test JVM even headless; or test 7 shows nREPL sessions do not inherit the
+context class loader (`A-nrepl-session-loader` false), since the permission design then needs a decision, not a
+workaround. Do not vendor
 jars, pin a different Clojure, or weaken a test to pass. Return that text as your final message.
