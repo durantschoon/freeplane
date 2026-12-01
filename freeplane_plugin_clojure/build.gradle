@@ -3,6 +3,8 @@ dependencies {
     implementation project(':freeplane_plugin_script')
     
     lib 'org.clojure:clojure:1.12.2'
+    lib 'nrepl:nrepl:1.8.0'
+    lib 'cider:cider-nrepl:0.64.1'
 }
 
 tasks.withType(JavaCompile) {

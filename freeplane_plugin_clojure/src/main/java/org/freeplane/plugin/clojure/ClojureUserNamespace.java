@@ -61,6 +61,8 @@ final class ClojureUserNamespace {
                 Clojure.var("clojure.core", "refer").invoke(Symbol.intern("clojure.core"));
                 Clojure.var("clojure.core", "require").invoke(Symbol.intern("freeplane.script"));
                 Clojure.var("clojure.core", "alias").invoke(Symbol.intern("fp"), Symbol.intern("freeplane.script"));
+                Clojure.var("clojure.core", "require").invoke(Symbol.intern("freeplane.repl"));
+                Clojure.var("clojure.core", "alias").invoke(Symbol.intern("repl"), Symbol.intern("freeplane.repl"));
             } finally {
                 Var.popThreadBindings();
             }

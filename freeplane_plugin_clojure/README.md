@@ -123,6 +123,49 @@ the version built against, and the version tested up to.
 - The engine itself refuses to run on a Clojure older than the floor and
   reports why in a `ScriptException`.
 
+## Live REPL
+
+A development feature: an nREPL server inside the running Freeplane, so an
+editor or an agent can evaluate Clojure against the open map. It is off by
+default. Under Tools > Preferences > Plugins > Clojure:
+
+| Preference | Default | Meaning |
+|---|---|---|
+| `clojure_nrepl_enabled` | off | Start the server at Freeplane startup. |
+| `clojure_nrepl_port` | 7888 | Port to listen on; 0 picks a free one. |
+| `clojure_nrepl_cider_middleware` | off | Add the CIDER middleware (completion, docs, navigation). Loading it takes a few seconds. |
+
+Changes take effect at the next Freeplane start. The server listens on
+`127.0.0.1` only; there is no setting to change that. The log shows
+`Clojure nREPL server on 127.0.0.1:<port>`, and the port is written to the file
+`nrepl-port` in the Freeplane user directory (removed again when the server
+stops). If that file cannot be written, the port is in the log line.
+
+Connect from Emacs with `M-x cider-connect-clj`, host `localhost`, and the port
+from the file. From a terminal:
+`clj -M -m nrepl.cmdline --connect --port <port>`.
+
+The `user` namespace has `fp` (see above) and `repl` (`freeplane.repl`):
+
+- `(repl/current-node)`, `(repl/selected-nodes)`, `(repl/controller)` give the
+  selected node(s) and the controller, as in a script.
+- `(repl/on-edt f)` calls `f` on the Swing event dispatch thread and returns its
+  value. The REPL evaluates on its own thread, and Freeplane's model is
+  meant to be touched from the UI thread.
+- `(repl/transaction! f)` does the same inside one undo step: one Ctrl+Z undoes
+  everything `f` changed, and an exception rolls it back.
+
+### Security
+
+Every evaluation runs with the permission set a script from the Scripts menu
+gets, taken from the Scripting preferences (file read, file write, network,
+execute other applications). The preferences are read again before each form,
+so a change there applies to the next form without a restart. Turning the
+server on is the consent that the Scripts menu asks for per script, so there is
+no dialog per form. With "Script execution enabled" set to No the server does
+not start. The signed-script bypass and "Permit AI requests" do not apply to
+the REPL.
+
 ## Limitations
 
 - Clojure cannot be used for formulas. Formulas are Groovy only.

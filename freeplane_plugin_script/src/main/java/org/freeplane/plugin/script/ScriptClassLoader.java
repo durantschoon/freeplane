@@ -22,6 +22,10 @@ public final class ScriptClassLoader extends GroovyClassLoader {
 	private ScriptingSecurityManager securityManager = null;
 
 	public static ScriptClassLoader createClassLoader() {
+		return createClassLoader(GenericScript.class.getClassLoader());
+	}
+
+	public static ScriptClassLoader createClassLoader(ClassLoader parent) {
 		final List<String> classpath = ScriptResources.getClasspath();
 		final List<URL> urls = new ArrayList<URL>();
 		for (String path : classpath) {
@@ -29,7 +33,7 @@ public final class ScriptClassLoader extends GroovyClassLoader {
 		}
 		urls.addAll(ClassLoaderFactory.jarsInExtDir());
 		ScriptClassLoader classLoader = new ScriptClassLoader(urls.toArray(new URL[urls.size()]),
-				GenericScript.class.getClassLoader());
+				parent);
 		return classLoader;
 	}
 
@@ -111,6 +115,10 @@ public final class ScriptClassLoader extends GroovyClassLoader {
 		if(System.getSecurityManager() != null)
 			AccessController.checkPermission(ALL_PERMISSION);
 		this.securityManager = securityManager;
+	}
+
+	public void applyPermissions(ScriptingPermissions permissions) {
+		setSecurityManager(permissions.getScriptingSecurityManager());
 	}
 
 	public boolean implies(Permission permission) {
