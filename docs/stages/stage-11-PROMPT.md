@@ -1,8 +1,11 @@
 # Stage 11: Preference-gated nREPL server with optional CIDER middleware
 
-Host: mac (minius; amended before launch on 2026-11-30: no OrbStack machine named `orb-guix` exists here any more,
-so the gates preamble in `docs/stages/README.md` is replaced by
-`J=~/.sdkman/candidates/java/current; export JAVA_HOME=$J PATH=$J/bin:$PATH` with the same `$G` definition, JDK 21).
+Host: mac (minius; amended before launch on 2026-11-30. Stages 01-10 ran inside `orb-guix`, the Guix Docker
+container under OrbStack, whose JDK 25 the gates preamble in `docs/stages/README.md` names. This stage ran on the
+Mac instead, with `J=~/.sdkman/candidates/java/current; export JAVA_HOME=$J PATH=$J/bin:$PATH` and the same `$G`
+definition, JDK 21, because test 10 needs a `SecurityManager`, which JDK 24 and later refuse and JDK 21 allows.
+Corrected after launch: the first amendment said no `orb-guix` existed, having checked `orbctl list` only; the
+container is a Docker container, probed with `docker container inspect -f '{{.State.Running}}' orb-guix`.)
 Needs: Clojars reachable, `curl -sI https://repo.clojars.org/ | head -1` prints an HTTP status line; the JDK,
 `~/.sdkman/candidates/java/current/bin/java -version 2>&1 | grep -q '"21'` succeeds. This Mac has 16 GB and other
 agents on it: pass `--max-workers=2` to every Gradle invocation and run nothing else heavy in parallel.
