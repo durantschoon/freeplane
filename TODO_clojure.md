@@ -424,9 +424,9 @@ Clojure work.
 **Prerequisite:** the plugin bundle loads in the running app (orb-guix entry
 `ps-1x06`, the manual preflight). Do that first; this stage builds on it.
 
-- [ ] **Dependency.** `nrepl/nrepl` (1.3.x, EPL) as a `lib` in
+- [x] **Dependency** (stage 11: `nrepl/nrepl` 1.8.0, `cider/cider-nrepl` 0.64.1 from Clojars). `nrepl/nrepl` (EPL) as a `lib` in
   `freeplane_plugin_clojure/build.gradle`, bundled like `org.clojure:clojure`.
-- [ ] **CIDER is the primary client** (Durant, Spacemacs, 2026-11-30). Plain
+- [x] **CIDER is the primary client** (stage 11: bundled, preference `clojure_nrepl_cider_middleware`) (Durant, Spacemacs, 2026-11-30). Plain
   nREPL gives CIDER evaluation and the REPL buffer but not completion,
   docs or stacktrace navigation; those need `cider/cider-nrepl` middleware
   on the server side. **Decision (Durant, 2026-11-30): bundle it.**
@@ -441,17 +441,17 @@ Clojure work.
   acceptable for a dev-only feature, revisit before the upstream PR. The
   port file default is `<userfpdir>/nrepl-port`, and the port shows in the
   Freeplane log.
-- [ ] **`ClojureNreplService`** (plain class, no OSGi, testable):
+- [x] **`ClojureNreplService`** (stage 11; `start()` is asynchronous on the EDT, the log line is the signal) (plain class, no OSGi, testable):
   `start(bindAddress, port)`, `stop()`, `isRunning()`, `boundPort()`.
   Refuses any bind address that is not loopback. `port 0` means ephemeral.
   Writes the bound port to `<userfpdir>/nrepl-port` on start and deletes it
   on stop, so a client can find it without reading the log.
-- [ ] **Activator wiring.** Start on plugin activation when preference
+- [x] **Activator wiring** (stage 11). Start on plugin activation when preference
   `clojure_nrepl_enabled` is true (default false); port from
   `clojure_nrepl_port` (default 7888); stop on deactivation. Preference page
   entries plus `Resources_en.properties` keys; the label says plainly that
   the REPL runs with the user's rights and is for development.
-- [ ] **`freeplane.repl` namespace** so a session has what scripts get from
+- [x] **`freeplane.repl` namespace** (stage 11; the permission middleware is `freeplane.repl.middleware`, loaded only by the server) so a session has what scripts get from
   `GenericScript` bindings, resolved per call rather than captured:
   `(controller)`, `(current-map)`, `(current-node)`, `(selected-nodes)`,
   `(on-edt f)` (`SwingUtilities.invokeAndWait`; every mutation goes through
@@ -466,11 +466,18 @@ Clojure work.
   adds to `ScriptClassLoader`, and the sub-decisions (no Ask dialog per form)
   are `docs/DECISIONS.md` D-001; the stage 11 prompt carries the design.
   `private-extensions/docs/FREEPLANE_PERMISSIONS.md` names the switches.
-- [ ] **Tests** (`ClojureNreplServiceTest`, Java 8): starts on an ephemeral
+- [x] **Tests** (stage 11: 76 JUnit incl. 37 `clojure.test`; the enforcement test skips without a `SecurityManager`, see the report's hang diagnosis) (`ClojureNreplServiceTest`, Java 8): starts on an ephemeral
   port; an nREPL client evaluates `(+ 1 2)` and gets `3`; `stop()` closes the
   port and removes the port file; a non-loopback bind throws before any
   socket opens; with the middleware preference on, a `describe` op lists
   `complete` among the server's ops, and with it off it does not. A `clojure.test` for `freeplane.repl` with a stub controller.
+- [ ] **Decide where nREPL's own code runs (human).** Under D-001 the server's socket code
+  compiles under the same restricted loader as REPL forms, so with "Permit network
+  operations" off the server cannot accept connections. Either document network-on as a
+  precondition in `FREEPLANE_PERMISSIONS.md`, or give nREPL and CIDER their own
+  `ScriptClassLoader` with the permissive set and keep sessions on the restricted one
+  (coordinator's recommendation; a D-001 amendment and a small stage). Stage 11 report,
+  Open question 1.
 - [ ] **Agent client and first use** (private-extensions, not the fork):
   `scripts/freeplane_nrepl.clj` for Babashka (`bencode.core` is built in),
   sending one form and printing the value; then
@@ -485,7 +492,7 @@ Clojure work.
   `FREEPLANE_PERMISSIONS.md` lists both switches. Decide at Phase 4 whether nREPL stays in the
   upstream PR or ships only on the fork.
 
-- [ ] **nREPL server** for live Clojure development (dev-only, preference-gated) — see C1
+- [x] **nREPL server** landed (stage 11, dev-only, preference-gated); manual acceptance, the agent client and the loader decision remain — see C1
 - [ ] **Clojure add-on JAR support** via existing script classpath machinery
 - [ ] **Dedicated Clojure script editor actions** only if JSR-223 + generic script editor is insufficient
 
