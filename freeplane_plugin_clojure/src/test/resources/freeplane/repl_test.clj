@@ -28,16 +28,8 @@
     (is (instance? IllegalStateException thrown))
     (is (= "boom" (.getMessage ^Throwable thrown)))))
 
-(deftest wrap-permissions-refreshes-only-for-eval-and-load-file
-  (let [refreshed (atom 0)
-        passed (atom [])
-        handler (repl/wrap-permissions (fn [message] (swap! passed conj message) :handled))]
-    (binding [repl/*refresh-permissions* #(swap! refreshed inc)]
-      (is (= :handled (handler {:op "eval" :code "1"})))
-      (handler {:op "load-file"})
-      (handler {:op "describe"}))
-    (is (= 2 @refreshed))
-    (is (= [{:op "eval" :code "1"} {:op "load-file"} {:op "describe"}] @passed))))
-
-(deftest wrap-permissions-works-without-a-refresh-function
-  (is (= :handled ((repl/wrap-permissions (fn [_] :handled)) {:op "eval"}))))
+(deftest repl-namespace-source-mentions-no-nrepl
+  ;; freeplane.repl is required for every script run; it must not depend on nREPL.
+  ;; Checked on the source text because nREPL may already be loaded in this JVM.
+  (let [source (slurp (clojure.java.io/resource "freeplane/repl.clj"))]
+    (is (not (re-find #"nrepl\." source)))))

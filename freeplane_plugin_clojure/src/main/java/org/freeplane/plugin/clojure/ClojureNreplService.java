@@ -7,6 +7,8 @@ import java.nio.file.Files;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import javax.swing.SwingUtilities;
+
 import org.freeplane.core.util.LogUtils;
 import org.freeplane.plugin.script.ScriptClassLoader;
 
@@ -59,7 +61,9 @@ final class ClojureNreplService {
             }, "clojure-nrepl");
             startThread.setDaemon(false);
             startThread.start();
-            awaitStart(finished);
+            if (!SwingUtilities.isEventDispatchThread()) {
+                awaitStart(finished);
+            }
         }
     }
 
@@ -83,7 +87,9 @@ final class ClojureNreplService {
             step = "namespace freeplane.repl";
             ClojureUserNamespace.get();
             IFn require = Clojure.var("clojure.core", "require");
-            ((Var) Clojure.var("freeplane.repl", "*refresh-permissions*")).bindRoot(refreshPermissions(loader));
+            step = "namespace freeplane.repl.middleware";
+            require.invoke(Symbol.intern("freeplane.repl.middleware"));
+            ((Var) Clojure.var("freeplane.repl.middleware", "*refresh-permissions*")).bindRoot(refreshPermissions(loader));
             step = "namespace nrepl.server";
             require.invoke(Symbol.intern("nrepl.server"));
             Object handler = settings.ciderMiddleware() ? ciderHandler(require) : defaultHandler();
@@ -121,7 +127,7 @@ final class ClojureNreplService {
     }
 
     private Object permissionMiddleware() {
-        return Clojure.var("freeplane.repl", "wrap-permissions");
+        return Clojure.var("freeplane.repl.middleware", "wrap-permissions");
     }
 
     private IFn refreshPermissions(ScriptClassLoader loader) {

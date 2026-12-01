@@ -1,13 +1,10 @@
 (ns freeplane.repl
   "Helpers for a live nREPL session attached to the running Freeplane (aliased
-  repl in the user namespace), and the middleware that applies the Scripting
-  preferences' permission set before every evaluation.
+  repl in the user namespace). Nothing from nREPL is loaded here; the
+  middleware lives in freeplane.repl.middleware.
 
   This namespace is accrete-only: functions may be added, never removed or
   changed incompatibly. A true break gets a new namespace."
-  (:require [nrepl.middleware :as middleware]
-            [nrepl.middleware.interruptible-eval]
-            [nrepl.middleware.load-file])
   (:import (java.lang.reflect InvocationTargetException)
            (javax.swing SwingUtilities)
            (org.freeplane.api ControllerRO)
@@ -63,27 +60,3 @@
          (catch Throwable failure
            (.rollback mode-controller)
            (throw failure)))))))
-
-(def ^:dynamic *refresh-permissions*
-  "Function of no arguments that applies the Scripting preferences' permission
-  set to the class loader REPL forms are compiled under. The Clojure plugin's
-  nREPL service stores it here before the server starts."
-  nil)
-
-(defn wrap-permissions
-  "nREPL middleware: before every eval and load-file message, refreshes the
-  permission set from the Scripting preferences, then passes the message on
-  unchanged."
-  [handler]
-  (fn [{:keys [op] :as message}]
-    (when (contains? #{"eval" "load-file"} op)
-      (when-let [refresh *refresh-permissions*]
-        (refresh)))
-    (handler message)))
-
-(middleware/set-descriptor!
- #'wrap-permissions
- {:requires #{}
-  :expects #{#'nrepl.middleware.interruptible-eval/interruptible-eval
-             #'nrepl.middleware.load-file/wrap-load-file}
-  :handles {}})

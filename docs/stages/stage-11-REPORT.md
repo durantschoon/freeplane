@@ -142,3 +142,58 @@ permission off, to see whether it starts at all.
  20 files changed, 1170 insertions(+), 5 deletions(-)
 ```
 (the report line count there is from before this paste)
+
+## Fix commit
+
+Commit `Stage 11 fixes: fail closed without a refresh, keep the EDT free, isolate nREPL loading`, on top of f9b5b4dd0f. Same Mac preamble, `--max-workers=2`, JDK 21.0.9, `cleanTest` first.
+
+| | Before (f9b5b4dd0f) | After |
+|---|---|---|
+| Compile, Tests build | BUILD SUCCESSFUL | BUILD SUCCESSFUL |
+| Clojure plugin XML total | 75, 1 skipped, 0 fail | 76, 1 skipped, 0 fail |
+| Clojure runner | 35: test-main 3, fences 13, script 14, repl 5 | 37: test-main 3, fences 13, script 14, repl 4, repl.middleware 3 |
+| Script plugin XML total | 104, 0 fail | 104, 0 fail |
+
+1. **Fail closed.** `wrap-permissions` no longer skips a missing refresh. With `*refresh-permissions*` nil, an `eval` or `load-file` is not passed on: it prints a line to `*err*` and answers `{:status #{:done :error} :err "..."}` through `nrepl.transport/send` and `nrepl.misc/response-for`. Other ops pass through. The old "works without a refresh function" test is replaced by `wrap-permissions-refuses-eval-and-load-file-without-a-refresh-function` (answered with an error, handler never called) plus one for other ops.
+2. **EDT.** `start()` launches the `clojure-nrepl` thread and returns at once when `SwingUtilities.isEventDispatchThread()`; elsewhere it keeps the 60 s bounded wait. The production path (Activator from `installExtension` on the EDT) is therefore asynchronous, and the log line `Clojure nREPL server on 127.0.0.1:<port>` is the signal that the server is up; `isRunning()` is false until then. New test `startOnTheEventDispatchThreadReturnsAtOnceAndTheServerComesUpLater` calls `start()` (CIDER middleware on) through `invokeAndWait`, asserts return under 2 s, then polls `isRunning()` for up to 60 s. The README Live REPL section says so.
+3. **Isolated nREPL loading.** New `freeplane.repl.middleware` (`src/main/resources/freeplane/repl/middleware.clj`) holds `*refresh-permissions*`, `wrap-permissions` and the `set-descriptor!` call and is the only place requiring `nrepl.*`. `freeplane.repl` keeps the five helpers and requires nothing from nREPL (this reverses Deviation 4 of the first commit). `ClojureNreplService` requires `freeplane.repl.middleware` on the `clojure-nrepl` thread after `ClojureUserNamespace.get()` and binds the var there; a load failure is reported by the existing severe line naming the namespace. Tests are split: `freeplane.repl-test` (4) and `freeplane.repl.middleware-test` (3, added to `TEST_NAMESPACES`). The "no nREPL in `freeplane.repl`" check is the source-text one: the test reads `freeplane/repl.clj` as a resource and asserts it contains no `nrepl.`; a load-order check is unreliable because other tests in the same JVM load nREPL first. `ClojureUserNamespace` needed no change.
+
+### Hang diagnosis
+
+Reproduced once with `JAVA_TOOL_OPTIONS=-Djava.security.manager=allow ./gradlew ... :freeplane_plugin_clojure:test --tests '*securityManagerDenies*'`. After 75 s the `Gradle Test Executor` worker (pid 77092) was at 100 % CPU; the `Test worker` thread was RUNNABLE with 71.8 s CPU. `jstack` truncates at 1024 frames, and all 1024 are this cycle. Top 30 frames of the spinning thread:
+
+```
+"Test worker" #1 [5891] prio=5 os_prio=31 cpu=71797.37ms elapsed=74.89s tid=0x000000013b81fe00 nid=5891 runnable  [0x000000016d8ae000]
+   java.lang.Thread.State: RUNNABLE
+	at java.security.AccessController.getStackAccessControlContext(java.base@21.0.9/Native Method)
+	at java.security.AccessController.checkPermission(java.base@21.0.9/AccessController.java:1045)
+	at java.lang.SecurityManager.checkPermission(java.base@21.0.9/SecurityManager.java:411)
+	at java.lang.ClassLoader.checkClassLoaderPermission(java.base@21.0.9/ClassLoader.java:2084)
+	at java.lang.ClassLoader.getParent(java.base@21.0.9/ClassLoader.java:1831)
+	at org.freeplane.plugin.clojure.ClojureNreplServiceTest$1.implies(ClojureNreplServiceTest.java:354)
+	at org.freeplane.plugin.script.ScriptingPolicy.implies(ScriptingPolicy.java:73)
+	at java.security.ProtectionDomain.implies(java.base@21.0.9/ProtectionDomain.java:330)
+	at java.security.ProtectionDomain.impliesWithAltFilePerm(java.base@21.0.9/ProtectionDomain.java:362)
+	at java.security.AccessControlContext.checkPermission(java.base@21.0.9/AccessControlContext.java:466)
+	at java.security.AccessController.checkPermission(java.base@21.0.9/AccessController.java:1071)
+	at java.lang.SecurityManager.checkPermission(java.base@21.0.9/SecurityManager.java:411)
+	at java.lang.ClassLoader.checkClassLoaderPermission(java.base@21.0.9/ClassLoader.java:2084)
+	at java.lang.ClassLoader.getParent(java.base@21.0.9/ClassLoader.java:1831)
+	at org.freeplane.plugin.clojure.ClojureNreplServiceTest$1.implies(ClojureNreplServiceTest.java:354)
+	at org.freeplane.plugin.script.ScriptingPolicy.implies(ScriptingPolicy.java:73)
+	at java.security.ProtectionDomain.implies(java.base@21.0.9/ProtectionDomain.java:330)
+	at java.security.ProtectionDomain.impliesWithAltFilePerm(java.base@21.0.9/ProtectionDomain.java:362)
+	at java.security.AccessControlContext.checkPermission(java.base@21.0.9/AccessControlContext.java:466)
+	at java.security.AccessController.checkPermission(java.base@21.0.9/AccessController.java:1071)
+	at java.lang.SecurityManager.checkPermission(java.base@21.0.9/SecurityManager.java:411)
+	at java.lang.ClassLoader.checkClassLoaderPermission(java.base@21.0.9/ClassLoader.java:2084)
+	at java.lang.ClassLoader.getParent(java.base@21.0.9/ClassLoader.java:1831)
+	at org.freeplane.plugin.clojure.ClojureNreplServiceTest$1.implies(ClojureNreplServiceTest.java:354)
+	at org.freeplane.plugin.script.ScriptingPolicy.implies(ScriptingPolicy.java:73)
+	at java.security.ProtectionDomain.implies(java.base@21.0.9/ProtectionDomain.java:330)
+	at java.security.ProtectionDomain.impliesWithAltFilePerm(java.base@21.0.9/ProtectionDomain.java:362)
+	at java.security.AccessControlContext.checkPermission(java.base@21.0.9/AccessControlContext.java:466)
+	at java.security.AccessController.checkPermission(java.base@21.0.9/AccessController.java:1071)
+```
+
+Diagnosis: unbounded recursion, not a lock. The stand-in base `Policy` in the test (`ClojureNreplServiceTest$1.implies`, line 354) walks the domain's loader chain with `ClassLoader.getParent()`. With a SecurityManager installed, `getParent()` runs `checkClassLoaderPermission`, which calls `AccessController.checkPermission`, which asks the policy about the test class's own protection domain, which enters `ScriptingPolicy.implies` (line 73, delegation to the default policy) and then the stand-in policy again. The cycle is: stand-in `Policy.implies` -> `ClassLoader.getParent` -> `SecurityManager.checkPermission` -> `ProtectionDomain.implies` -> `ScriptingPolicy.implies` -> stand-in `Policy.implies`. The trigger is the stand-in policy's `getParent()` call (test scaffolding), but `ScriptingPolicy.implies` is a frame in the loop (and `ScriptingPolicy` itself calls `getParent()` in its own loop below the delegation). Per the instruction, because a production class appears in the loop, I changed nothing and the test still skips. A likely test-side fix is a per-thread reentrancy guard in the stand-in policy (return true while already inside `implies`); I did not try it.

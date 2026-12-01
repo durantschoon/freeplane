@@ -293,6 +293,24 @@ public class ClojureNreplServiceTest {
     }
 
     @Test
+    public void startOnTheEventDispatchThreadReturnsAtOnceAndTheServerComesUpLater() throws Exception {
+        ClojureNreplService service = service(0, true);
+        long[] elapsedMillis = new long[1];
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            long begin = System.nanoTime();
+            service.start();
+            elapsedMillis[0] = (System.nanoTime() - begin) / 1000000;
+        });
+
+        assertThat(elapsedMillis[0]).isLessThan(2000);
+        for (int attempt = 0; attempt < 600 && !service.isRunning(); attempt++) {
+            Thread.sleep(100);
+        }
+        assertThat(service.isRunning()).isTrue();
+    }
+
+    @Test
     public void scriptExecutionAskStartsTheServer() {
         permissions.scriptExecution = "ask";
         ClojureNreplService service = service(0, false);

@@ -135,7 +135,10 @@ default. Under Tools > Preferences > Plugins > Clojure:
 | `clojure_nrepl_port` | 7888 | Port to listen on; 0 picks a free one. |
 | `clojure_nrepl_cider_middleware` | off | Add the CIDER middleware (completion, docs, navigation). Loading it takes a few seconds. |
 
-Changes take effect at the next Freeplane start. The server listens on
+Changes take effect at the next Freeplane start. At startup the server comes up
+in the background so the window does not wait for it: the log line below is the
+signal that it is ready. Nothing from nREPL is loaded until the server starts,
+so scripts are unaffected when it is off or fails. The server listens on
 `127.0.0.1` only; there is no setting to change that. The log shows
 `Clojure nREPL server on 127.0.0.1:<port>`, and the port is written to the file
 `nrepl-port` in the Freeplane user directory (removed again when the server

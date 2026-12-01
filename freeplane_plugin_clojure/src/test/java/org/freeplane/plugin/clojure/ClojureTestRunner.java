@@ -13,7 +13,8 @@ public class ClojureTestRunner {
             "org.freeplane.plugin.clojure.test-main",
             "freeplane.script.fences-test",
             "freeplane.script-test",
-            "freeplane.repl-test");
+            "freeplane.repl-test",
+            "freeplane.repl.middleware-test");
 
     @Test
     public void runClojureTests() {
