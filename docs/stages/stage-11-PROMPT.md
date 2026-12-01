@@ -1,9 +1,11 @@
 # Stage 11: Preference-gated nREPL server with optional CIDER middleware
 
-Host: orb-guix (the gates preamble in `docs/stages/README.md` names its JDK). On minius the same gates run with
-`JAVA_HOME=~/.sdkman/candidates/java/current` (JDK 21) in place of the Guix path.
+Host: mac (minius; amended before launch on 2026-11-30: no OrbStack machine named `orb-guix` exists here any more,
+so the gates preamble in `docs/stages/README.md` is replaced by
+`J=~/.sdkman/candidates/java/current; export JAVA_HOME=$J PATH=$J/bin:$PATH` with the same `$G` definition, JDK 21).
 Needs: Clojars reachable, `curl -sI https://repo.clojars.org/ | head -1` prints an HTTP status line; the JDK,
-`ls -d /gnu/store/*openjdk-25*-jdk | head -1` prints a path.
+`~/.sdkman/candidates/java/current/bin/java -version 2>&1 | grep -q '"21'` succeeds. This Mac has 16 GB and other
+agents on it: pass `--max-workers=2` to every Gradle invocation and run nothing else heavy in parallel.
 
 Read `docs/stages/README.md` first (gates, guardrails, worktree setup), then `TODO_clojure.md` Part C1, then
 `docs/DECISIONS.md` D-001 (the permission model this stage implements; its "How Freeplane enforces" section names
