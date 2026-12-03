@@ -471,7 +471,7 @@ Clojure work.
   port and removes the port file; a non-loopback bind throws before any
   socket opens; with the middleware preference on, a `describe` op lists
   `complete` among the server's ops, and with it off it does not. A `clojure.test` for `freeplane.repl` with a stub controller.
-- [ ] **Decide where nREPL's own code runs (human).** Under D-001 the server's socket code
+- [x] **Decide where nREPL's own code runs (human).** (Durant, 2026-12-02: two loaders, `docs/DECISIONS.md` D-001a; stage 12 implements it and adds the in-app acceptance.) Under D-001 the server's socket code
   compiles under the same restricted loader as REPL forms, so with "Permit network
   operations" off the server cannot accept connections. Either document network-on as a
   precondition in `FREEPLANE_PERMISSIONS.md`, or give nREPL and CIDER their own

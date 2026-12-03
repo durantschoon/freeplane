@@ -94,3 +94,40 @@ reasoned about, never observed (`TODO_clojure.md` A3.1, the manual preflight
 `ps-1x06`). If `freeplane.script` or `nrepl.server` fail to load through the
 chain above in the running app, stage 11 reports it as a deviation and the
 fallback is decided here, not in the stage.
+
+## D-001a — nREPL's own code runs under a permissive script class loader; sessions stay restricted
+
+**Decided by** Durant, 2026-12-02 (charter interview, `docs/stages/forecasts/CHARTER.md`).
+**Amends** D-001 design item 1. **Applies to** stage 12.
+
+**Problem** (stage 11 report, Open question 1). nREPL and CIDER are source jars. Their classes are
+compiled on the `clojure-nrepl` thread by `DynamicClassLoader`s whose parent is the thread's context
+class loader, the one restricted `ScriptClassLoader` of D-001. `ScriptingPolicy.implies` therefore
+governs nREPL's own socket code with the Scripting page's set, and `ScriptingSecurityManager` grants no
+`SocketPermission` unless "Permit network operations" is on, so with that switch off the server cannot
+accept a connection. The alternative, documenting network-on as a precondition, was offered and
+declined.
+
+**Decision.** The service creates two `ScriptClassLoader`s, both parented on the plugin bundle loader:
+
+1. the *server loader*, given `ScriptingPermissions.getPermissiveScriptingPermissions()` once (all four
+   switches on, which `ScriptingSecurityManager` turns into `AllPermission`). It is the context class
+   loader while `freeplane.repl`, `nrepl.*` and `cider.*` are required and the server is started, so
+   every class nREPL and CIDER compile descends from it;
+2. the *session loader*, restricted, refreshed from the Scripting page before every `eval` and
+   `load-file` exactly as D-001 says. The permission middleware makes it the handling thread's context
+   class loader for the duration of every message, so a session created by `clone` (and a session
+   thread respawned by `interrupt`) gets a fresh `DynamicClassLoader` parented on it: nREPL's
+   `dynamic-classloader` reuses the topmost `DynamicClassLoader` above the context loader when there is
+   one, and the session loader has none above it.
+
+What a REPL form may do is unchanged from D-001: the frame compiled in the session is on the stack of
+every checked call, and its loader chain ends in the restricted loader. What changes is that nREPL's
+transport, CIDER's completion and documentation lookups and the accept loop are the plugin's code, with
+the plugin's rights, as they would be if they were Java in the bundle jar.
+
+**Not decided here.** Whether some `RuntimePermission` has to be granted to session code for a trivial
+form to evaluate at all under the installed `SecurityManager` (class definition, context-loader reads).
+Stage 12's in-app acceptance measures that with every switch off; if it fails, the answer is a further
+amendment, not a `doPrivileged` added by an executor.
+

@@ -85,3 +85,14 @@ Principle: **information, once obtained, is never silently discarded or degraded
 - Anchor estimates on the conservative case; preflight risky stages early.
 - Retro every 5 stages: re-read the last five REPORTs' Deviations and Open questions, update this section.
 - The coordinator ticks `TODO_clojure.md` boxes after merge; executors do not edit it.
+- From stage 12 the pipeline is the branching-stages variant: a sealed forecast is committed with each
+  prompt (`docs/stages/forecasts/README.md`), and `forecasts/CHARTER.md` holds the goal in Durant's words.
+- Executor worktrees live at `.claude/worktrees/stage-NN` (gitignored) so the MetaMap's worktree scan and
+  `prob-tree` see them; the coordinator creates the worktree from the `clojure-plugin` commit that carries
+  the prompt and copies `gradlew` + `gradle/wrapper/` into it before launch.
+- Unattended (overnight) executors commit with `git -c commit.gpgsign=false`; Durant re-signs the branch
+  before anything is pushed. The pinentry dialog an expired cache opens would otherwise hold the stage.
+- Executor tier is `reasoning` per `~/.claude/agent-roles.conf` (the "Sonnet" line above is historical).
+- An in-app acceptance (real Freeplane, throwaway `-U` profile, bencode client) is a gate from stage 12 on;
+  a failing acceptance is reported with its `result.json`, not hidden, and is Blocked only when the app does
+  not start at all.
