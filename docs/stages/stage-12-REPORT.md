@@ -1,142 +1,327 @@
-# Stage 12 report: BLOCKED at the Deploy gate (`build -x test` fails twice in `:freeplane:check_translation`)
+# Stage 12 report: nREPL's own code under a permissive loader, sessions under the restricted one, proven in the running app
 
-Branch `stage-12`, base `6d1a36f8c0`. Executor ran on this Mac (minius), JDK 21.0.9 (`~/.sdkman/candidates/java/current`,
-Oracle GraalVM 21.0.9+7.1), Python 3.12.0.
+Branch `stage-12`. Base `6d1a36f8c0` (prompt), then `cdaf838dad` (coordinator merge of `clojure-plugin` carrying
+`a83c121b9a`, the translation-key fix, on top of my BLOCKED commit `700d726fee`). Executor: Claude Opus 5.5 on this Mac
+(minius), JDK 21.0.9 (`~/.sdkman/candidates/java/current`, Oracle GraalVM 21.0.9+7.1), Python 3.12.0.
 
-## BLOCKED
+## Summary
 
-Blocking condition hit (prompt, Blocked protocol): "`build -x test` fails twice in a module outside your allow-list".
+`ClojureNreplService.startServer()` now makes two `ScriptClassLoader`s on the plugin loader: a *server loader* given
+`ScriptingPermissions.getPermissiveScriptingPermissions()` (the start thread's context loader while `freeplane.repl`,
+`freeplane.repl.middleware`, `nrepl.*` and `cider.*` are required and the server is started), and a restricted *session
+loader* (`permissionSource.current()` at start, refreshed before every eval/load-file). `scriptClassLoader()` still returns
+the session loader; `serverClassLoader()` is new. `freeplane.repl.middleware/*session-class-loader*` is bound to the session
+loader, and `wrap-permissions` now wraps every message, making that loader the handling thread's context class loader
+(restored in `finally`), so `clone` and `interrupt` create session threads with a fresh `DynamicClassLoader` on it. The
+middleware `:expects` `nrepl.middleware.session/session`, so it sits outside the session middleware. With CIDER on, every
+CIDER middleware namespace is required eagerly at start under the server loader (section 6, added by the coordinator).
 
-Both runs of `${=G} build -x test` (the second after `${=G} --stop`, which stopped 1 daemon) failed in module `:freeplane`,
-task `check_translation`, identical output:
+In the running app, with the launcher's `SecurityManager` installed and **all four Scripting switches off**, the server
+starts, accepts, clones, evaluates `(+ 1 2)`, and denies `(slurp "/etc/hosts")` with `AccessControlException`. With file
+read on and CIDER on, slurp succeeds and `complete` returns 12 candidates for `ma`. `result.json`: every check passed in
+both scenarios.
 
-```
-> Task :freeplane:check_translation FAILED
-[ant:check_translation] /Users/durant/Repos/others/freeplane/.claude/worktrees/stage-12/freeplane/src/viewer/resources/translations/Resources_en.properties requires formatting - content changed
+## Files changed
 
-* Where:
-Script '/Users/durant/Repos/others/freeplane/.claude/worktrees/stage-12/freeplane/format_translation.gradle' line: 46
+`ClojureNreplService.java`, `middleware.clj`, `ClojureNreplServiceTest.java` (additions), `middleware_test.clj`
+(additions), new `acceptance/nrepl_in_app.py` and `acceptance/README.md`, `freeplane_plugin_clojure/README.md` (Live REPL
+section only: two paragraphs plus a command block), this report. `build.gradle` unchanged; no new dependency.
 
-* What went wrong:
-Execution failed for task ':freeplane:check_translation'.
-> 1 files require proper formatting - run format_translation to fix
+## Gate results
 
-BUILD FAILED in 5s      (first run, wall 6 s)
-BUILD FAILED in 9s      (second run, after --stop, wall 11 s)
-```
+Preamble: `J=~/.sdkman/candidates/java/current; export JAVA_HOME=$J PATH=$J/bin:$PATH;
+G="./gradlew --max-workers=2 -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.paths=$J"`
+(zsh `${=G}`). Needs probes: all three exit 0.
 
-Cause (read, not changed): the file is untouched by this stage (`git diff 6d1a36f8c0 -- freeplane/` is empty), so the base
-commit already fails this gate. Its last change is stage 11's commit `49efe86578`, which inserted six
-`OptionPanel.clojure_nrepl_*` keys after `OptionPanel.cloudshape` (lines 1455-1460) and `OptionPanel.separator.clojure`
-after `OptionPanel.separator.clones` (line 1878). `FormatTranslationCheck` wants the keys sorted; `clo**j**ure` sorts before
-`clo**n**es` and `clo**u**d`, so both insertions are out of order. Stage 11's Deploy gate was `copyOSGiJars` only, which
-does not run `check`, so this was never seen. No `BIN/` was produced, so the in-app acceptance could not run.
+Compile + Tests command (baseline on unmodified `6d1a36f8c0`, final on the working tree over `cdaf838dad`):
+`${=G} :freeplane_plugin_clojure:cleanTest :freeplane_plugin_script:cleanTest :freeplane_plugin_clojure:compileJava
+:freeplane_plugin_clojure:compileTestJava :freeplane_plugin_clojure:test :freeplane_plugin_script:test`
 
-Why each permitted path is closed:
-- Fixing the file (`./gradlew :freeplane:format_translation`, or moving the seven lines) edits
-  `freeplane/src/viewer/resources/translations/Resources_en.properties`, which is not on the allow-list.
-- Running `build -x test -x check_translation` (or `--continue`) would replace the gate command the prompt specifies.
-- The prompt makes the second failure Blocked explicitly.
-
-Decision needed from the coordinator: fix the sort order on `clojure-plugin` (e.g. run `format_translation` there and
-check the diff touches only those seven lines), or authorise `-x :freeplane:check_translation` for the Deploy gate; then
-re-launch or resume this stage.
-
-### State of the work at the block (not committed, per the Blocked protocol)
-
-The implementation (sections 1-3 of the prompt) was done and passes the Compile and Tests gates; sections 4 (acceptance
-script + README) and 5 (plugin README) were not started, because the Deploy gate comes before the acceptance and the
-protocol says stop. The uncommitted changes are left in the worktree
-(`/Users/durant/Repos/others/freeplane/.claude/worktrees/stage-12`, `git diff` there) and the full diff is in the appendix
-below so nothing is lost if the worktree goes.
-
-| | Baseline (`6d1a36f8c0`, unmodified) | With the uncommitted changes |
+| | Baseline | Final |
 |---|---|---|
-| Compile | BUILD SUCCESSFUL | BUILD SUCCESSFUL |
-| Tests build | BUILD SUCCESSFUL (24 s) | BUILD SUCCESSFUL (10 s) |
-| Clojure plugin, XML total (after cleanTest) | 76 tests, 1 skipped, 0 fail, 0 error | 80 tests, 1 skipped, 0 fail, 0 error |
+| Compile / Tests build | BUILD SUCCESSFUL (24 s) | BUILD SUCCESSFUL (16 s) |
+| Clojure plugin XML total (after cleanTest) | 76, 1 skipped, 0 fail, 0 error | 81, 1 skipped, 0 fail, 0 error |
 | Clojure runner line | `test-main: 3; fences-test: 13; script-test: 14; freeplane.repl-test: 4; freeplane.repl.middleware-test: 3` (37) | `test-main: 3; fences-test: 13; script-test: 14; freeplane.repl-test: 4; freeplane.repl.middleware-test: 7` (41), 0 failures, 0 errors |
-| Script plugin, XML total | 104, 0 fail | 104, 0 fail |
-| Skipped | `securityManagerDeniesFileReadUnlessThePreferencePermitsIt` | same (still skips) |
-| Deploy (`build -x test`) | not run on base before editing; fails on base by construction (file untouched) | FAILED twice, see above |
+| Script plugin XML total | 104, 0 fail | 104, 0 fail |
+| Skipped | `securityManagerDeniesFileReadUnlessThePreferencePermitsIt` | same, still skips |
 
-Command (baseline and final): `${=G} :freeplane_plugin_clojure:cleanTest :freeplane_plugin_script:cleanTest
-:freeplane_plugin_clojure:compileJava :freeplane_plugin_clojure:compileTestJava :freeplane_plugin_clojure:test
-:freeplane_plugin_script:test`, with the Mac preamble from the prompt. Counts summed from `build/test-results/test/*.xml`.
+New JUnit tests (5): T1 `theServerLoaderIsPermissiveAndTheSessionLoaderIsNot`, T2 `nreplsOwnClassesDescendFromTheServerLoader`,
+T3 `sessionCompiledClassesDescendFromTheSessionLoader`, T4 `afterAnInterruptTheSessionStillCompilesUnderTheSessionLoader`,
+T6 `ciderMiddlewareNamespacesAreLoadedAtStartUnderTheServerLoader`. New `clojure.test` (4, T5) in `middleware_test.clj`.
 
-Java 8 API gate: grep of added Java lines for `readString|List.of|Set.of|Map.of|var |isBlank|.strip(|.repeat(|writeString`:
+Java 8 API gate: added Java lines grepped for `readString|List.of|Set.of|Map.of|var |isBlank|.strip(|.repeat(|writeString`:
 no hits. `git grep -n getPermissiveScriptingPermissions -- freeplane_plugin_clojure`: `ClojureNreplService.java:87` once,
-plus the pre-existing `ClojureGenericScriptTest.java` (3, stage-earlier tests). `build.gradle` unchanged.
+plus three pre-existing calls in `src/test/java/org/freeplane/plugin/script/ClojureGenericScriptTest.java`.
 
-Evidence the forcing matters (mutation run, reverted): with `.setContextClassLoader thread loader` in the middleware
-replaced by `(identity loader)`, T3 and T4 fail (`expected: "472942275" but was: "1114305917"`; the "was" hash is the
-first service's server loader, i.e. sessions silently permissive), all other service tests pass. Restored afterwards.
+Deploy gate, `${=G} build -x test`:
+- First attempt (base `6d1a36f8c0`): failed twice in `:freeplane:check_translation` (`Resources_en.properties requires
+  formatting`; stage 11's keys out of sort order) -> BLOCKED, commit `700d726fee`.
+- After the coordinator's fix `a83c121b9a` merged as `cdaf838dad`: **BUILD SUCCESSFUL in 13s**, wall 13 s
+  (124 actionable tasks: 96 executed, 28 up-to-date). No failing task.
 
-### Findings so far that the coordinator should know before resuming
+`ls BIN/plugins/org.freeplane.plugin.clojure/lib/`:
+```
+cider-nrepl-0.64.1.jar  clj-reload-1.0.0.jar  clojure-1.12.2.jar  compliment-0.8.2.jar  core.specs.alpha-0.4.74.jar
+logjam-0.3.0.jar  nrepl-1.8.0.jar  orchard-0.48.0.jar  plugin-1.13.4.jar  spec.alpha-0.5.238.jar  suitable-0.8.0.jar
+```
+`BIN/plugins/org.freeplane.plugin.clojure/META-INF/MANIFEST.MF`:
+```
+Bundle-ClassPath: .,lib/plugin-1.13.4.jar,lib/clojure-1.12.2.jar,lib/c
+ ider-nrepl-0.64.1.jar,lib/nrepl-1.8.0.jar,lib/spec.alpha-0.5.238.jar,
+ lib/core.specs.alpha-0.4.74.jar,lib/logjam-0.3.0.jar,lib/orchard-0.48
+ .0.jar,lib/clj-reload-1.0.0.jar,lib/suitable-0.8.0.jar,lib/compliment
+ -0.8.2.jar
+```
+`BIN/freeplane.sh` present (7536 bytes, executable).
 
-1. **T2 as written only holds in a fresh JVM.** Clojure loads `nrepl.server` once per JVM, so in the Gradle test JVM
-   its classes descend from the server loader of the *first* service any test started (`permissionsAreRefreshed...`
-   runs first), not T2's. Literal T2 failed in the suite (`expected: "945917681" but was: "144992379"`) and passed alone
-   (`--tests '*ClojureNreplServiceTest.nreplsOwnClasses*'`, BUILD SUCCESSFUL). nREPL/Clojure's load-once semantics explain
-   it, so I did not treat it as the Blocked design finding. The uncommitted T2 records every service's server loader (a
-   new `@After`), asserts the probe matches one of them, that it `implies(AllPermission)`, that it is not this service's
-   session loader, and, when no earlier service exists in the JVM, that it is this service's `serverClassLoader()`.
-   Coordinator: accept or specify otherwise.
-2. **The existing `wrap-permissions-refreshes-only-for-eval-and-load-file` test contradicts the new refusal rule**: it
-   sends `eval` with only `*refresh-permissions*` bound; with `*session-class-loader*` nil the prompt requires a refusal
-   (and the message has no transport). It would pass in the Gradle JVM only because an earlier service `bindRoot`s the
-   var. Uncommitted resolution: a `use-fixtures :each` in `middleware_test.clj` (an addition) binds an empty
-   `URLClassLoader` as `*session-class-loader*` for every test in the namespace; T5's nil cases bind nil explicitly.
-3. **T4 needs a running evaluation.** `interrupt` on an idle session answers `session-idle` and does not respawn the
-   thread (`session-exec` `:interrupt` returns `:idle` before `reset-state`). The uncommitted T4 sends
-   `(Thread/sleep 60000)` with id `long-running`, retries `interrupt` (every 50 ms, up to 100 times) until it is not
-   `session-idle`, asserts no `error` status, then probes.
-4. **CIDER's deferred namespaces will compile under the session loader.** Forcing the session loader for *every*
-   message means CIDER ops that lazily `require` their implementation namespaces on first use (on a handler thread,
-   `Compiler/LOADER` unbound, so the context loader is used) compile those namespaces under the restricted loader. With
-   every Scripting switch off, CIDER features that read files or the classpath may then be denied. Not measured (no
-   BIN); the acceptance's `restricted` scenario has CIDER off and `file-read` has file read on, so it would not show it.
-5. **Ephemeral (session-less) evals run on `nrepl.middleware.session/ephemeral-executor`**, a JVM-wide pool whose
-   thread factory captures `(dynamic-classloader)` when the delay is first forced. In the app that happens inside the
-   middleware, so it is `DynamicClassLoader(session loader)`; after a stop/start in the same JVM it stays the *old*
-   session loader, which no longer gets refreshed. The same holds for `*refresh-permissions*`/`*session-class-loader*`
-   being single JVM-wide roots (stage 11 Deviation 6).
+Mutation evidence (reverted): with the middleware's `.setContextClassLoader thread loader` replaced by `(identity loader)`,
+T3 and T4 fail (`expected: "472942275" but was: "1114305917"`, the "was" being the first service's permissive server
+loader). With `requireCiderMiddlewareNamespaces` removed, T6 fails (`find-ns` gives `false`).
 
-## Decisions on unspecified behaviour (as implemented, uncommitted)
+Section 6 startup cost, T6 run alone in a fresh test JVM (`--tests '*ciderMiddlewareNamespacesAre*'`), `start()` wall time:
+with eager load 3377 ms and 3259 ms; without it (mutation) 1419 ms and 1838 ms. So the eager load adds about 1.4-2 s.
+In the app (`freeplane.log` timestamps, `requesting mode: MindMap` to the server line): `restricted` (no CIDER) 8:22:30 ->
+8:22:32, `file-read` (CIDER, eager) 8:22:35 -> 8:22:39. In the full suite T6 prints 2-4 ms because earlier tests loaded
+CIDER already.
 
-1. `close`, `ls-sessions` (and `interrupt`, `describe`, everything except clone/eval/load-file) pass through unchanged
-   while `*session-class-loader*` is nil. `interrupt` cannot respawn a thread then, since eval is refused and nothing runs.
-2. A null previous context class loader is restored as null (`setContextClassLoader(null)`); tested.
-3. For eval/load-file the `*refresh-permissions*` check comes first, with the stage 11 refusal text unchanged; then the
-   `*session-class-loader*` check, whose `:err` is `freeplane.repl.middleware/*session-class-loader* is not set: REPL
-   sessions cannot be confined to the restricted class loader, so this <op> was refused.` Both print one line to `*err*`.
-4. The refresh runs inside the context-loader switch, immediately before the handler.
-5. Acceptance-related decisions (log patterns, denial field, port-file polling): not reached.
+## Acceptance
+
+`${=G} --stop` (1 daemon stopped), then `python3 freeplane_plugin_clojure/acceptance/nrepl_in_app.py --bin BIN --out
+build/acceptance`: **exit 0**. Log lines:
+
+- restricted: `INFO: Clojure nREPL server on 127.0.0.1:53878`
+- file-read: `INFO: Clojure nREPL server on 127.0.0.1:53881 with CIDER middleware`
+
+Both logs show `System::setSecurityManager has been called by org.freeplane.launcher.Launcher` and by
+`org.freeplane.plugin.script.ScriptingRegistration`, i.e. the policy was live. App-reported Java: `java_version = 21.0.9;
+os_name = Mac OS X; os_version = 27.2.1` (log) and `"21.0.9"` (evaluated in both scenarios; the restricted read of
+`java.version` was not denied). Context class loader observed in sessions: `clojure.lang.DynamicClassLoader` in both.
+No `CIDER middleware ... not loaded at start` warning in either log (all CIDER namespaces loaded in the app).
+Profiles were `/tmp/freeplane-nrepl-restricted-7607no1a` and `/tmp/freeplane-nrepl-file-read-fo9__dx8`; deleted because
+everything passed. Logs remain at `build/acceptance/<scenario>/freeplane.log` in the worktree (gitignored).
+
+`result.json`:
+```json
+{
+  "passed": true,
+  "profiles_kept": false,
+  "scenarios": {
+    "restricted": {
+      "profile": "/tmp/freeplane-nrepl-restricted-7607no1a",
+      "log": "/Users/durant/Repos/others/freeplane/.claude/worktrees/stage-12/build/acceptance/restricted/freeplane.log",
+      "reached": "java.version is recorded",
+      "passed": true,
+      "cider_namespaces_not_loaded": [],
+      "checks": [
+        {
+          "check": "port file appears within 120 s",
+          "ok": true,
+          "observed": 53878
+        },
+        {
+          "check": "TCP connect to 127.0.0.1:53878",
+          "ok": true,
+          "observed": "connected"
+        },
+        {
+          "check": "clone yields a session id",
+          "ok": true,
+          "observed": "5366e15f-0b67-40c3-be84-02208b4a28a3"
+        },
+        {
+          "check": "(+ 1 2) yields \"3\"",
+          "ok": true,
+          "observed": [
+            "3"
+          ]
+        },
+        {
+          "check": "(fn []) probe yields a ScriptClassLoader identity hash",
+          "ok": true,
+          "observed": "613829542"
+        },
+        {
+          "check": "context class loader class name is recorded",
+          "ok": true,
+          "observed": "\"clojure.lang.DynamicClassLoader\""
+        },
+        {
+          "check": "(slurp \"/etc/hosts\") is denied",
+          "ok": true,
+          "observed": {
+            "value": [],
+            "ex": "class java.lang.SecurityException",
+            "root-ex": "class java.security.AccessControlException"
+          }
+        },
+        {
+          "check": "describe lists complete iff cider is off",
+          "ok": true,
+          "observed": "complete absent"
+        },
+        {
+          "check": "java.version is recorded",
+          "ok": true,
+          "observed": "\"21.0.9\""
+        },
+        {
+          "check": "freeplane.log has the Clojure nREPL server line",
+          "ok": true,
+          "observed": "Clojure nREPL server on 127.0.0.1:53878"
+        },
+        {
+          "check": "freeplane.log java version lines (recorded, not judged)",
+          "ok": true,
+          "observed": [
+            "java_version = 21.0.9; os_name = Mac OS X; os_version = 27.2.1"
+          ]
+        }
+      ]
+    },
+    "file-read": {
+      "profile": "/tmp/freeplane-nrepl-file-read-fo9__dx8",
+      "log": "/Users/durant/Repos/others/freeplane/.claude/worktrees/stage-12/build/acceptance/file-read/freeplane.log",
+      "reached": "java.version is recorded",
+      "passed": true,
+      "cider_namespaces_not_loaded": [],
+      "checks": [
+        {
+          "check": "port file appears within 120 s",
+          "ok": true,
+          "observed": 53881
+        },
+        {
+          "check": "TCP connect to 127.0.0.1:53881",
+          "ok": true,
+          "observed": "connected"
+        },
+        {
+          "check": "clone yields a session id",
+          "ok": true,
+          "observed": "ec7f59f8-8263-4300-85af-e74bbb0f9f79"
+        },
+        {
+          "check": "(+ 1 2) yields \"3\"",
+          "ok": true,
+          "observed": [
+            "3"
+          ]
+        },
+        {
+          "check": "(fn []) probe yields a ScriptClassLoader identity hash",
+          "ok": true,
+          "observed": "427318730"
+        },
+        {
+          "check": "context class loader class name is recorded",
+          "ok": true,
+          "observed": "\"clojure.lang.DynamicClassLoader\""
+        },
+        {
+          "check": "(slurp \"/etc/hosts\") succeeds",
+          "ok": true,
+          "observed": "\"##\\n# Host Database\\n#\\n# localhost is used to configure the loopback interface"
+        },
+        {
+          "check": "describe lists complete iff cider is on",
+          "ok": true,
+          "observed": "complete listed"
+        },
+        {
+          "check": "complete for \"ma\" in user is non-empty",
+          "ok": true,
+          "observed": "12 completions, first ['map', 'max', 'map?']"
+        },
+        {
+          "check": "java.version is recorded",
+          "ok": true,
+          "observed": "\"21.0.9\""
+        },
+        {
+          "check": "freeplane.log has the Clojure nREPL server line",
+          "ok": true,
+          "observed": "Clojure nREPL server on 127.0.0.1:53881 with CIDER middleware"
+        },
+        {
+          "check": "freeplane.log java version lines (recorded, not judged)",
+          "ok": true,
+          "observed": [
+            "java_version = 21.0.9; os_name = Mac OS X; os_version = 27.2.1"
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+## Decisions on unspecified behaviour
+
+1. While `*session-class-loader*` is nil, `close`, `ls-sessions`, `interrupt`, `describe` and every op other than
+   clone/eval/load-file pass through unchanged (interrupt cannot respawn then: eval is refused, so nothing runs).
+2. A null previous context class loader is restored as null; tested.
+3. For eval/load-file the `*refresh-permissions*` check runs first, with stage 11's refusal text unchanged; then the
+   `*session-class-loader*` check, `:err` = `freeplane.repl.middleware/*session-class-loader* is not set: REPL sessions
+   cannot be confined to the restricted class loader, so this <op> was refused.` Both also print one line to `*err*`.
+   The refresh runs inside the context-loader switch, right before the handler.
+4. "Never came up" vs "server did not start": while waiting for the port file the script watches the process; on exit it
+   reports the status. After 120 s without a port file it reads `freeplane.log`: a `Clojure nREPL server (failed at ...|
+   not started...|is still starting...)` line means the app came up and the server did not; any other output means
+   running without a Clojure line; an empty log means Freeplane never came up.
+5. Denial field: the check concatenates `err`, `ex` and `root-ex` and accepts `AccessControlException` or `access denied`,
+   with no `value`. Observed: `ex` = `class java.lang.SecurityException`, `root-ex` = `class java.security.AccessControlException`.
+6. Port file: polled every 0.5 s (no filesystem events in the standard library), up to 120 s.
+7. "context class loader name" and "java.version" checks pass when the eval answers `done`; the value or the error is
+   recorded. A second log entry records the `java_version` lines from `freeplane.log` without judging them.
+8. Eager CIDER load (section 6): each `cider.nrepl/cider-middleware` symbol's name `wrap-<x>` maps to
+   `cider.nrepl.middleware.<x>`, `wrap-tracker` to `track-state` (`ClojureNreplService.ciderMiddlewareNamespace`, package
+   visible, static). A failure logs WARN `Clojure nREPL: CIDER middleware <symbol> not loaded at start: <message>` and the
+   start continues. This adds one log line form; the existing lines are unchanged.
+9. Processes: `freeplane.sh` is started in its own session; termination signals the process group (SIGTERM, 10 s,
+   SIGKILL). The JVM's `JAVA_HOME` is the caller's `JAVA_HOME`, falling back to `~/.sdkman/candidates/java/current`.
 
 ## Deviations
 
-1. Stopped at the Deploy gate per the Blocked protocol; only this report is committed. Implementation left uncommitted in
-   the worktree and reproduced in the appendix.
-2. T2 differs from the prompt's literal assertion (finding 1).
-3. Added `use-fixtures` to `middleware_test.clj`, which changes the environment of the three existing tests there (finding 2).
-4. T4 starts a long evaluation before the interrupt (finding 3).
-5. T5 is four `deftest`s, not one: describe+clone observe the loader; restore after throw; restore of a null previous
-   loader (decision 2); nil loader refuses clone, eval, load-file and passes describe.
-6. `ClojureNreplService.startServer` also applies `permissionSource.current()` to the session loader at start, as the
-   prompt says; the refresh function and `*session-class-loader*` both get the session loader.
-7. `${=G} --stop` was run before the second `build -x test` (as the prompt says); it stopped one daemon, which may have
-   belonged to another agent on this Mac.
-8. A mutation run (forcing disabled) and an isolated T2 run were extra Gradle invocations beyond the gates.
+1. The first attempt BLOCKED on the Deploy gate: `build -x test` failed twice in `:freeplane:check_translation` because
+   stage 11 (`49efe86578`) inserted the nREPL preference keys out of sort order. Report-only commit `700d726fee`. The
+   coordinator fixed it on `clojure-plugin` in `a83c121b9a` and merged it into `stage-12` (`cdaf838dad`); this commit sits
+   on top. Not amended.
+2. T2 (accepted by the coordinator): Clojure loads `nrepl.server` once per JVM, so in the suite its classes descend from
+   the first started service's server loader. T2 records every service's server loader (new `@After`), asserts the probe
+   matches one that `implies(AllPermission)` and is not this service's session loader, and asserts identity with this
+   service's `serverClassLoader()` when it is the first service in the JVM. The literal form failed in the suite
+   (`expected: "945917681" but was: "144992379"`) and passed alone. T6 uses the same pattern.
+3. `use-fixtures :each` in `middleware_test.clj` (accepted) binds an empty `URLClassLoader` as `*session-class-loader*`,
+   because the existing `wrap-permissions-refreshes-only-for-eval-and-load-file` sends eval with no loader bound and would
+   be refused under the new rule; it passed before only because a service had `bindRoot`ed the var.
+4. T4 (accepted) starts `(Thread/sleep 60000)` with id `long-running` and retries `interrupt` every 50 ms (up to 100 times)
+   until the answer is not `session-idle`: interrupting an idle session does not replace the thread.
+5. T5 (accepted) is four `deftest`s: describe and clone see the loader; restore after a throw; restore of a null loader;
+   with the loader nil, clone/eval/load-file are refused and describe passes.
+6. `${=G} --stop` ran before the second blocked build attempt and before the acceptance (1 daemon each time); the
+   coordinator confirmed no other executor was running.
+7. Section 6 (eager CIDER load + T6) and the acceptance's `complete` check were added by the coordinator mid-stage.
+8. The acceptance adds two fields beyond the specified checks: `cider_namespaces_not_loaded` per scenario (WARN lines from
+   decision 8) and the recorded `freeplane.log` java-version entry (always `ok`).
+9. The acceptance README and the Live REPL paragraphs say "about two seconds" for the eager CIDER load, from the
+   measurements above.
+10. Extra Gradle runs beyond the gates: two mutation runs, T2 alone, T6 alone four times.
 
 ## Open questions
 
-1. Findings 4 and 5 above (CIDER lazy loads under the restricted loader; ephemeral executor pinned to the first session
-   loader).
-2. The ephemeral-session behaviour also affects the existing `replSessionsInheritTheScriptClassLoader` test, which
-   evaluates without a session: it only asserts *some* `ScriptClassLoader` is above the context loader, which holds for a
-   stale one too.
-3. Whether other modules also fail `check` after `check_translation` is fixed is unknown: the build stopped at the first
-   failure (no `--continue`).
+1. Ephemeral (session-less) evals run on `nrepl.middleware.session/ephemeral-executor`, a JVM-wide pool whose thread
+   factory captures `(dynamic-classloader)` when it is first used. In the app that happens inside the middleware, so it is
+   `DynamicClassLoader(session loader)`; after a stop/start in the same JVM it stays the old session loader, which is no
+   longer refreshed. Same JVM-wide-root caveat for `*refresh-permissions*` / `*session-class-loader*`. The existing
+   `replSessionsInheritTheScriptClassLoader` evaluates without a session and only asserts *some* `ScriptClassLoader`, so it
+   cannot tell. No code change in this stage (coordinator).
+2. CIDER code paths that `requiring-resolve` namespaces outside `cider-middleware` (orchard, compliment sources, etc.)
+   on first use would still compile under the session loader. The `complete` check passed only with file read on;
+   with every switch off and CIDER on (not an acceptance scenario) it is unmeasured; the manual acceptance covers it.
+3. `(System/getProperty "java.version")` was allowed in `restricted`; the baseline policy evidently grants that property
+   read, so "the restricted set grants no PropertyPermission" does not mean session code cannot read standard properties.
+4. The test-JVM loader topology (namespaces loaded once, by the first service) means future tests that rely on
+   per-service loaders need the T2 pattern or a fresh JVM.
 
 ## Manual acceptance (for the coordinator and user, not run by you)
 
@@ -145,437 +330,23 @@ Stage 11's list, unchanged: start Freeplane with `clojure_nrepl_enabled=true`, c
 `repl/transaction!` that sets an attribute and undo it with one Ctrl+Z; with "Permit file/read operations" off,
 `(slurp "/etc/hosts")` fails with a security error, and succeeds after turning it on with no restart; with "Script
 execution enabled" set to No and a restart, the log shows the not-started line and the port file is absent; repeat the
-connection with the middleware on and confirm completion works in the CIDER buffer. Plus: with all four Scripting
-switches off, `cider-connect-clj` connects and `(+ 1 2)` evaluates; with them off, `(slurp "/etc/hosts")` is denied;
-after switching file read on, it succeeds without a restart. (Only meaningful once the uncommitted change is committed.)
+connection with the middleware on and confirm completion works in the CIDER buffer.
 
-## `git diff 6d1a36f8c0 --stat` (committed: this report only)
+Plus: with all four Scripting switches off, `cider-connect-clj` connects and `(+ 1 2)` evaluates; with them off,
+`(slurp "/etc/hosts")` is denied; after switching file read on, it succeeds without a restart.
 
-```
- docs/stages/stage-12-REPORT.md | 581 +++ (1 file changed, 581 insertions)
-```
-
-Uncommitted in the worktree:
+## `git diff cdaf838dad --stat` (this commit; plus this report, rewritten)
 
 ```
- .../plugin/clojure/ClojureNreplService.java        |  20 +++-
- .../main/resources/freeplane/repl/middleware.clj   |  88 +++++++++++---
- .../plugin/clojure/ClojureNreplServiceTest.java    | 132 +++++++++++++++++++++
- .../resources/freeplane/repl/middleware_test.clj   |  84 +++++++++++++
- 4 files changed, 302 insertions(+), 22 deletions(-)
+ freeplane_plugin_clojure/README.md                 |  23 ++
+ freeplane_plugin_clojure/acceptance/README.md      |  44 +++
+ .../acceptance/nrepl_in_app.py                     | 416 +++++++++++++++++++++
+ .../plugin/clojure/ClojureNreplService.java        |  38 +-
+ .../main/resources/freeplane/repl/middleware.clj   |  88 ++++-
+ .../plugin/clojure/ClojureNreplServiceTest.java    | 161 ++++++++
+ .../resources/freeplane/repl/middleware_test.clj   |  84 +++++
+ 7 files changed, 832 insertions(+), 22 deletions(-)
 ```
 
-## Appendix: uncommitted diff
-
-```diff
-diff --git a/freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/ClojureNreplService.java b/freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/ClojureNreplService.java
-index 313cf3f45b..35cd41155b 100644
---- a/freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/ClojureNreplService.java
-+++ b/freeplane_plugin_clojure/src/main/java/org/freeplane/plugin/clojure/ClojureNreplService.java
-@@ -11,6 +11,7 @@ import javax.swing.SwingUtilities;
- 
- import org.freeplane.core.util.LogUtils;
- import org.freeplane.plugin.script.ScriptClassLoader;
-+import org.freeplane.plugin.script.ScriptingPermissions;
- 
- import clojure.java.api.Clojure;
- import clojure.lang.AFn;
-@@ -31,6 +32,7 @@ final class ClojureNreplService {
-     private final PermissionSource permissionSource;
-     private final Object lifecycleLock = new Object();
-     private volatile ScriptClassLoader scriptClassLoader;
-+    private volatile ScriptClassLoader serverClassLoader;
-     private volatile Object server;
-     private volatile int boundPort = -1;
- 
-@@ -81,15 +83,21 @@ final class ClojureNreplService {
-     private void startServer() {
-         String step = "creating the script class loader";
-         try {
--            ScriptClassLoader loader = ScriptClassLoader.createClassLoader(pluginLoader);
--            scriptClassLoader = loader;
--            Thread.currentThread().setContextClassLoader(loader);
-+            ScriptClassLoader serverLoader = ScriptClassLoader.createClassLoader(pluginLoader);
-+            serverLoader.applyPermissions(ScriptingPermissions.getPermissiveScriptingPermissions());
-+            serverClassLoader = serverLoader;
-+            ScriptClassLoader sessionLoader = ScriptClassLoader.createClassLoader(pluginLoader);
-+            sessionLoader.applyPermissions(permissionSource.current());
-+            scriptClassLoader = sessionLoader;
-+            Thread.currentThread().setContextClassLoader(serverLoader);
-             step = "namespace freeplane.repl";
-             ClojureUserNamespace.get();
-             IFn require = Clojure.var("clojure.core", "require");
-             step = "namespace freeplane.repl.middleware";
-             require.invoke(Symbol.intern("freeplane.repl.middleware"));
--            ((Var) Clojure.var("freeplane.repl.middleware", "*refresh-permissions*")).bindRoot(refreshPermissions(loader));
-+            ((Var) Clojure.var("freeplane.repl.middleware", "*refresh-permissions*"))
-+                    .bindRoot(refreshPermissions(sessionLoader));
-+            ((Var) Clojure.var("freeplane.repl.middleware", "*session-class-loader*")).bindRoot(sessionLoader);
-             step = "namespace nrepl.server";
-             require.invoke(Symbol.intern("nrepl.server"));
-             Object handler = settings.ciderMiddleware() ? ciderHandler(require) : defaultHandler();
-@@ -179,4 +187,8 @@ final class ClojureNreplService {
-     ScriptClassLoader scriptClassLoader() {
-         return scriptClassLoader;
-     }
-+
-+    ScriptClassLoader serverClassLoader() {
-+        return serverClassLoader;
-+    }
- }
-diff --git a/freeplane_plugin_clojure/src/main/resources/freeplane/repl/middleware.clj b/freeplane_plugin_clojure/src/main/resources/freeplane/repl/middleware.clj
-index 269a4216ef..a59292531a 100644
---- a/freeplane_plugin_clojure/src/main/resources/freeplane/repl/middleware.clj
-+++ b/freeplane_plugin_clojure/src/main/resources/freeplane/repl/middleware.clj
-@@ -1,9 +1,12 @@
- (ns freeplane.repl.middleware
--  "nREPL middleware that applies the Scripting preferences' permission set
--  before every evaluation. Loaded only when the nREPL server starts."
-+  "nREPL middleware that makes the restricted session class loader the context
-+  class loader for every message and applies the Scripting preferences'
-+  permission set to it before every evaluation. Loaded only when the nREPL
-+  server starts."
-   (:require [nrepl.middleware :as middleware]
-             [nrepl.middleware.interruptible-eval]
-             [nrepl.middleware.load-file]
-+            [nrepl.middleware.session]
-             [nrepl.misc :as misc]
-             [nrepl.transport :as transport]))
- 
-@@ -13,28 +16,77 @@
-   nREPL service stores it here before the server starts."
-   nil)
- 
-+(def ^:dynamic *session-class-loader*
-+  "The restricted class loader REPL sessions are created under. The Clojure
-+  plugin's nREPL service stores it here before the server starts; every message
-+  is handled with it as the thread's context class loader, so a session's
-+  DynamicClassLoader (made by clone, or by interrupt when it replaces the
-+  session thread) is parented on it."
-+  nil)
-+
-+(def ^:private evaluation-ops #{"eval" "load-file"})
-+
-+(def ^:private session-loader-ops #{"clone" "eval" "load-file"})
-+
-+(defn- refuse
-+  "Answers message with an error and does not pass it on. var-name names the
-+  unset var; err is the text the client receives."
-+  [message op var-name err]
-+  (binding [*out* *err*]
-+    (println (str "freeplane.repl.middleware: " var-name " is not set; refusing") op))
-+  (transport/send (:transport message)
-+                  (misc/response-for message {:status #{:done :error} :err err})))
-+
-+(defn- call-with-context-class-loader
-+  "Calls f with loader as the current thread's context class loader and puts
-+  the previous context class loader (null included) back afterwards, also when
-+  f throws."
-+  [^ClassLoader loader f]
-+  (let [thread (Thread/currentThread)
-+        previous (.getContextClassLoader thread)]
-+    (try
-+      (.setContextClassLoader thread loader)
-+      (f)
-+      (finally
-+        (.setContextClassLoader thread previous)))))
-+
- (defn wrap-permissions
--  "nREPL middleware: before every eval and load-file message, refreshes the
--  permission set from the Scripting preferences, then passes the message on
--  unchanged. When no refresh function is set, answers eval and load-file with
--  an error and does not call the handler."
-+  "nREPL middleware. Handles every message with *session-class-loader* as the
-+  thread's context class loader, and before every eval and load-file message
-+  refreshes the permission set from the Scripting preferences. Without a
-+  refresh function, eval and load-file are answered with an error; without a
-+  session class loader, clone, eval and load-file are. Refused messages are not
-+  passed on; other ops pass through unchanged when no session class loader is
-+  set."
-   [handler]
-   (fn [{:keys [op] :as message}]
--    (if (contains? #{"eval" "load-file"} op)
--      (if-let [refresh *refresh-permissions*]
--        (do (refresh)
--            (handler message))
--        (do (binding [*out* *err*]
--              (println "freeplane.repl.middleware: *refresh-permissions* is not set; refusing" op))
--            (transport/send (:transport message)
--                            (misc/response-for message
--                                               {:status #{:done :error}
--                                                :err "freeplane.repl.middleware/*refresh-permissions* is not set: the Scripting permissions cannot be applied, so this evaluation was refused.\n"}))))
--      (handler message))))
-+    (let [refresh *refresh-permissions*
-+          session-loader *session-class-loader*]
-+      (cond
-+        (and (evaluation-ops op) (nil? refresh))
-+        (refuse message op "*refresh-permissions*"
-+                "freeplane.repl.middleware/*refresh-permissions* is not set: the Scripting permissions cannot be applied, so this evaluation was refused.\n")
-+
-+        (and (session-loader-ops op) (nil? session-loader))
-+        (refuse message op "*session-class-loader*"
-+                (str "freeplane.repl.middleware/*session-class-loader* is not set: REPL sessions cannot be confined to the restricted class loader, so this "
-+                     op " was refused.\n"))
-+
-+        (nil? session-loader)
-+        (handler message)
-+
-+        :else
-+        (call-with-context-class-loader
-+         session-loader
-+         (fn []
-+           (when (evaluation-ops op)
-+             (refresh))
-+           (handler message)))))))
- 
- (middleware/set-descriptor!
-  #'wrap-permissions
-  {:requires #{}
-   :expects #{#'nrepl.middleware.interruptible-eval/interruptible-eval
--             #'nrepl.middleware.load-file/wrap-load-file}
-+             #'nrepl.middleware.load-file/wrap-load-file
-+             #'nrepl.middleware.session/session}
-   :handles {}})
-diff --git a/freeplane_plugin_clojure/src/test/java/org/freeplane/plugin/clojure/ClojureNreplServiceTest.java b/freeplane_plugin_clojure/src/test/java/org/freeplane/plugin/clojure/ClojureNreplServiceTest.java
-index 22cdd3c314..29033a8355 100644
---- a/freeplane_plugin_clojure/src/test/java/org/freeplane/plugin/clojure/ClojureNreplServiceTest.java
-+++ b/freeplane_plugin_clojure/src/test/java/org/freeplane/plugin/clojure/ClojureNreplServiceTest.java
-@@ -13,6 +13,7 @@ import java.net.ServerSocket;
- import java.net.Socket;
- import java.nio.charset.StandardCharsets;
- import java.nio.file.Files;
-+import java.security.AllPermission;
- import java.security.Permission;
- import java.security.Policy;
- import java.security.ProtectionDomain;
-@@ -344,6 +345,137 @@ public class ClojureNreplServiceTest {
-         }
-     }
- 
-+    private static final class Connection implements Closeable {
-+        final Closeable transport;
-+        final Object client;
-+
-+        Connection(int port) {
-+            Clojure.var("clojure.core", "require").invoke(Symbol.intern("nrepl.core"));
-+            transport = (Closeable) Clojure.var("nrepl.core", "connect").invoke(Keyword.intern("port"), port);
-+            client = Clojure.var("nrepl.core", "client").invoke(transport, 10000);
-+        }
-+
-+        String newSession() {
-+            return (String) Clojure.var("nrepl.core", "new-session").invoke(client);
-+        }
-+
-+        Object message(Object... keysAndValues) {
-+            Object responses = Clojure.var("nrepl.core", "message").invoke(client, RT.mapUniqueKeys(keysAndValues));
-+            return Clojure.var("nrepl.core", "combine-responses").invoke(responses);
-+        }
-+
-+        Object sendOnly(Object... keysAndValues) {
-+            return Clojure.var("nrepl.core", "message").invoke(client, RT.mapUniqueKeys(keysAndValues));
-+        }
-+
-+        String sessionValue(String session, String code) {
-+            Object combined = message(Keyword.intern("op"), "eval", Keyword.intern("code"), code,
-+                Keyword.intern("session"), session);
-+            Object values = field(combined, "value");
-+            assertThat(values).as("eval of %s answered %s", code, combined).isNotNull();
-+            return String.valueOf(Clojure.var("clojure.core", "first").invoke(values));
-+        }
-+
-+        @Override
-+        public void close() throws java.io.IOException {
-+            transport.close();
-+        }
-+    }
-+
-+    private static String firstScriptClassLoaderAbove(String form) {
-+        return "(loop [l (.getClassLoader (class " + form + "))] "
-+            + "(cond (nil? l) nil "
-+            + "(instance? org.freeplane.plugin.script.ScriptClassLoader l) (System/identityHashCode l) "
-+            + ":else (recur (.getParent l))))";
-+    }
-+
-+    @Test
-+    public void theServerLoaderIsPermissiveAndTheSessionLoaderIsNot() {
-+        permissions.flags.put(ScriptingPermissions.RESOURCES_EXECUTE_SCRIPTS_WITHOUT_READ_RESTRICTION, false);
-+        ClojureNreplService service = startedService();
-+
-+        assertThat(service.serverClassLoader().implies(new FilePermission("/x", "read"))).isTrue();
-+        assertThat(service.scriptClassLoader().implies(new FilePermission("/x", "read"))).isFalse();
-+    }
-+
-+    // Clojure loads a namespace once per JVM, so nREPL's classes descend from the server loader of the first
-+    // service started in this test JVM; every service's server loader is recorded to find that one.
-+    private static final List<ScriptClassLoader> SERVER_LOADERS_OF_EARLIER_SERVICES = new ArrayList<ScriptClassLoader>();
-+
-+    @After
-+    public void recordServerLoaders() {
-+        for (ClojureNreplService service : startedServices) {
-+            if (service.serverClassLoader() != null) {
-+                SERVER_LOADERS_OF_EARLIER_SERVICES.add(service.serverClassLoader());
-+            }
-+        }
-+    }
-+
-+    @Test
-+    public void nreplsOwnClassesDescendFromTheServerLoader() throws Exception {
-+        ClojureNreplService service = startedService();
-+        List<ScriptClassLoader> serverLoaders = new ArrayList<ScriptClassLoader>(SERVER_LOADERS_OF_EARLIER_SERVICES);
-+        serverLoaders.add(service.serverClassLoader());
-+
-+        try (Connection connection = new Connection(service.boundPort())) {
-+            String session = connection.newSession();
-+            String probe = connection.sessionValue(session, firstScriptClassLoaderAbove("nrepl.server/start-server"));
-+
-+            ScriptClassLoader loadedNrepl = null;
-+            for (ScriptClassLoader serverLoader : serverLoaders) {
-+                if (probe.equals(Integer.toString(System.identityHashCode(serverLoader)))) {
-+                    loadedNrepl = serverLoader;
-+                }
-+            }
-+            assertThat(loadedNrepl).as("server loader with identity hash %s", probe).isNotNull();
-+            assertThat(loadedNrepl.implies(new AllPermission())).isTrue();
-+            assertThat(probe).isNotEqualTo(Integer.toString(System.identityHashCode(service.scriptClassLoader())));
-+            if (SERVER_LOADERS_OF_EARLIER_SERVICES.isEmpty()) {
-+                assertThat(loadedNrepl).isSameAs(service.serverClassLoader());
-+            }
-+        }
-+    }
-+
-+    @Test
-+    public void sessionCompiledClassesDescendFromTheSessionLoader() throws Exception {
-+        ClojureNreplService service = startedService();
-+
-+        try (Connection connection = new Connection(service.boundPort())) {
-+            String session = connection.newSession();
-+            String probe = connection.sessionValue(session, firstScriptClassLoaderAbove("(fn [])"));
-+
-+            assertThat(probe).isEqualTo(Integer.toString(System.identityHashCode(service.scriptClassLoader())));
-+            assertThat(probe).isNotEqualTo(Integer.toString(System.identityHashCode(service.serverClassLoader())));
-+        }
-+    }
-+
-+    @Test
-+    public void afterAnInterruptTheSessionStillCompilesUnderTheSessionLoader() throws Exception {
-+        ClojureNreplService service = startedService();
-+
-+        try (Connection connection = new Connection(service.boundPort())) {
-+            String session = connection.newSession();
-+            // the session thread is replaced only when an evaluation is running
-+            connection.sendOnly(Keyword.intern("op"), "eval", Keyword.intern("code"), "(Thread/sleep 60000)",
-+                Keyword.intern("session"), session, Keyword.intern("id"), "long-running");
-+            Object interrupted = null;
-+            for (int attempt = 0; attempt < 100; attempt++) {
-+                interrupted = connection.message(Keyword.intern("op"), "interrupt", Keyword.intern("session"), session,
-+                    Keyword.intern("interrupt-id"), "long-running");
-+                if (!String.valueOf(field(interrupted, "status")).contains("session-idle")) {
-+                    break;
-+                }
-+                Thread.sleep(50);
-+            }
-+            assertThat(String.valueOf(field(interrupted, "status"))).as("interrupt answered %s", interrupted)
-+                .doesNotContain("session-idle").doesNotContain("error");
-+            String probe = connection.sessionValue(session, firstScriptClassLoaderAbove("(fn [])"));
-+
-+            assertThat(probe).isEqualTo(Integer.toString(System.identityHashCode(service.scriptClassLoader())));
-+            assertThat(probe).isNotEqualTo(Integer.toString(System.identityHashCode(service.serverClassLoader())));
-+        }
-+    }
-+
-     private static void installEnforcement(Policy originalPolicy) throws Exception {
-         Class<?> scriptingPolicy = Class.forName("org.freeplane.plugin.script.ScriptingPolicy");
-         Method install = scriptingPolicy.getDeclaredMethod("installRestrictingPolicy");
-diff --git a/freeplane_plugin_clojure/src/test/resources/freeplane/repl/middleware_test.clj b/freeplane_plugin_clojure/src/test/resources/freeplane/repl/middleware_test.clj
-index cf41d2e5c7..dbe033b839 100644
---- a/freeplane_plugin_clojure/src/test/resources/freeplane/repl/middleware_test.clj
-+++ b/freeplane_plugin_clojure/src/test/resources/freeplane/repl/middleware_test.clj
-@@ -31,3 +31,87 @@
- 
- (deftest wrap-permissions-passes-other-ops-without-a-refresh-function
-   (is (= :handled ((middleware/wrap-permissions (fn [_] :handled)) {:op "describe"}))))
-+
-+(defn- empty-class-loader []
-+  (java.net.URLClassLoader. (make-array java.net.URL 0)))
-+
-+;; The service always binds both vars before the server starts; the tests above
-+;; exercise the refresh and run with a session class loader bound, as in production.
-+(use-fixtures :each
-+  (fn [run-test]
-+    (binding [middleware/*session-class-loader* (empty-class-loader)]
-+      (run-test))))
-+
-+(defn- with-context-class-loader-for-test
-+  "Calls f with loader as the context class loader, restoring the original."
-+  [loader f]
-+  (let [thread (Thread/currentThread)
-+        original (.getContextClassLoader thread)]
-+    (try
-+      (.setContextClassLoader thread loader)
-+      (f)
-+      (finally (.setContextClassLoader thread original)))))
-+
-+(deftest wrap-permissions-makes-the-session-loader-the-context-loader-for-describe-and-clone
-+  (let [session-loader (empty-class-loader)
-+        previous (empty-class-loader)
-+        observed (atom [])
-+        handler (middleware/wrap-permissions
-+                 (fn [{:keys [op]}]
-+                   (swap! observed conj [op (.getContextClassLoader (Thread/currentThread))])
-+                   :handled))]
-+    (with-context-class-loader-for-test
-+      previous
-+      (fn []
-+        (binding [middleware/*session-class-loader* session-loader]
-+          (is (= :handled (handler {:op "describe"})))
-+          (is (identical? previous (.getContextClassLoader (Thread/currentThread))))
-+          (is (= :handled (handler {:op "clone"})))
-+          (is (identical? previous (.getContextClassLoader (Thread/currentThread)))))))
-+    (is (= ["describe" "clone"] (mapv first @observed)))
-+    (is (every? #(identical? session-loader (second %)) @observed))))
-+
-+(deftest wrap-permissions-restores-the-previous-loader-when-the-handler-throws
-+  (let [session-loader (empty-class-loader)
-+        previous (empty-class-loader)
-+        handler (middleware/wrap-permissions
-+                 (fn [_]
-+                   (is (identical? session-loader (.getContextClassLoader (Thread/currentThread))))
-+                   (throw (ex-info "handler failed" {}))))]
-+    (with-context-class-loader-for-test
-+      previous
-+      (fn []
-+        (binding [middleware/*session-class-loader* session-loader]
-+          (is (thrown-with-msg? clojure.lang.ExceptionInfo #"handler failed" (handler {:op "clone"})))
-+          (is (identical? previous (.getContextClassLoader (Thread/currentThread)))))))))
-+
-+(deftest wrap-permissions-restores-a-null-previous-loader
-+  (let [session-loader (empty-class-loader)
-+        handler (middleware/wrap-permissions
-+                 (fn [_] (.getContextClassLoader (Thread/currentThread))))]
-+    (with-context-class-loader-for-test
-+      nil
-+      (fn []
-+        (binding [middleware/*session-class-loader* session-loader]
-+          (is (identical? session-loader (handler {:op "describe"})))
-+          (is (nil? (.getContextClassLoader (Thread/currentThread)))))))))
-+
-+(deftest wrap-permissions-without-a-session-loader-refuses-clone-eval-and-load-file-and-passes-describe
-+  (doseq [op ["clone" "eval" "load-file"]]
-+    (let [sent (atom [])
-+          handled (atom 0)
-+          tr (transport/fn-transport (fn [_]) (fn [response] (swap! sent conj response)))
-+          handler (middleware/wrap-permissions (fn [_] (swap! handled inc)))]
-+      (with-out-str
-+        (binding [*err* *out*
-+                  middleware/*refresh-permissions* (fn [])
-+                  middleware/*session-class-loader* nil]
-+          (handler {:op op :id "1" :transport tr})))
-+      (is (zero? @handled) op)
-+      (is (= 1 (count @sent)) op)
-+      (is (= #{:done :error} (:status (first @sent))) op)
-+      (is (re-find #"session-class-loader" (:err (first @sent))) op)))
-+  (binding [middleware/*session-class-loader* nil]
-+    (let [previous (.getContextClassLoader (Thread/currentThread))]
-+      (is (= :handled ((middleware/wrap-permissions (fn [_] :handled)) {:op "describe"})))
-+      (is (identical? previous (.getContextClassLoader (Thread/currentThread)))))))
-```
+`cdaf838dad` itself differs from the prompt's base `6d1a36f8c0` by the blocked report and `a83c121b9a`
+(`Resources_en.properties`, 4 lines moved).

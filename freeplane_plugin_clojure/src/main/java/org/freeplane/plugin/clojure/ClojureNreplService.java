@@ -11,6 +11,7 @@ import javax.swing.SwingUtilities;
 
 import org.freeplane.core.util.LogUtils;
 import org.freeplane.plugin.script.ScriptClassLoader;
+import org.freeplane.plugin.script.ScriptingPermissions;
 
 import clojure.java.api.Clojure;
 import clojure.lang.AFn;
@@ -31,6 +32,7 @@ final class ClojureNreplService {
     private final PermissionSource permissionSource;
     private final Object lifecycleLock = new Object();
     private volatile ScriptClassLoader scriptClassLoader;
+    private volatile ScriptClassLoader serverClassLoader;
     private volatile Object server;
     private volatile int boundPort = -1;
 
@@ -81,15 +83,21 @@ final class ClojureNreplService {
     private void startServer() {
         String step = "creating the script class loader";
         try {
-            ScriptClassLoader loader = ScriptClassLoader.createClassLoader(pluginLoader);
-            scriptClassLoader = loader;
-            Thread.currentThread().setContextClassLoader(loader);
+            ScriptClassLoader serverLoader = ScriptClassLoader.createClassLoader(pluginLoader);
+            serverLoader.applyPermissions(ScriptingPermissions.getPermissiveScriptingPermissions());
+            serverClassLoader = serverLoader;
+            ScriptClassLoader sessionLoader = ScriptClassLoader.createClassLoader(pluginLoader);
+            sessionLoader.applyPermissions(permissionSource.current());
+            scriptClassLoader = sessionLoader;
+            Thread.currentThread().setContextClassLoader(serverLoader);
             step = "namespace freeplane.repl";
             ClojureUserNamespace.get();
             IFn require = Clojure.var("clojure.core", "require");
             step = "namespace freeplane.repl.middleware";
             require.invoke(Symbol.intern("freeplane.repl.middleware"));
-            ((Var) Clojure.var("freeplane.repl.middleware", "*refresh-permissions*")).bindRoot(refreshPermissions(loader));
+            ((Var) Clojure.var("freeplane.repl.middleware", "*refresh-permissions*"))
+                    .bindRoot(refreshPermissions(sessionLoader));
+            ((Var) Clojure.var("freeplane.repl.middleware", "*session-class-loader*")).bindRoot(sessionLoader);
             step = "namespace nrepl.server";
             require.invoke(Symbol.intern("nrepl.server"));
             Object handler = settings.ciderMiddleware() ? ciderHandler(require) : defaultHandler();
@@ -116,6 +124,7 @@ final class ClojureNreplService {
 
     private Object ciderHandler(IFn require) {
         require.invoke(Symbol.intern("cider.nrepl"));
+        requireCiderMiddlewareNamespaces(require);
         IFn resolve = Clojure.var("clojure.core", "resolve");
         IFn mapv = Clojure.var("clojure.core", "mapv");
         Object withPiggieback = Clojure.var("cider.nrepl.middleware.util.cljs", "maybe-add-piggieback-mware-sym")
@@ -124,6 +133,23 @@ final class ClojureNreplService {
         Object allMiddleware = Clojure.var("clojure.core", "conj").invoke(ciderMiddleware, permissionMiddleware());
         return Clojure.var("clojure.core", "apply").invoke(
                 Clojure.var("nrepl.server", "default-handler"), allMiddleware);
+    }
+
+    private void requireCiderMiddlewareNamespaces(IFn require) {
+        Object middlewareSymbols = ((Var) Clojure.var("cider.nrepl", "cider-middleware")).deref();
+        for (Object middlewareSymbol : (Iterable<?>) middlewareSymbols) {
+            try {
+                require.invoke(Symbol.intern(ciderMiddlewareNamespace(((Symbol) middlewareSymbol).getName())));
+            } catch (Throwable failure) {
+                LogUtils.warn("Clojure nREPL: CIDER middleware " + middlewareSymbol + " not loaded at start: "
+                        + failure.getMessage());
+            }
+        }
+    }
+
+    static String ciderMiddlewareNamespace(String wrapperName) {
+        String feature = wrapperName.startsWith("wrap-") ? wrapperName.substring("wrap-".length()) : wrapperName;
+        return "cider.nrepl.middleware." + ("tracker".equals(feature) ? "track-state" : feature);
     }
 
     private Object permissionMiddleware() {
@@ -178,5 +204,9 @@ final class ClojureNreplService {
 
     ScriptClassLoader scriptClassLoader() {
         return scriptClassLoader;
+    }
+
+    ScriptClassLoader serverClassLoader() {
+        return serverClassLoader;
     }
 }

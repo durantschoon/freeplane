@@ -169,6 +169,29 @@ no dialog per form. With "Script execution enabled" set to No the server does
 not start. The signed-script bypass and "Permit AI requests" do not apply to
 the REPL.
 
+The server itself and the REPL sessions run under two different class loaders.
+nREPL's and CIDER's own code (the socket, the message handling, completion and
+documentation lookups) is compiled under a loader with full rights, like the
+plugin's Java code; every session, and every form you evaluate in it, is
+compiled under a second loader that carries the Scripting permissions above.
+With the CIDER middleware on, all its namespaces are loaded when the server
+starts (about two seconds more), so none of them is later compiled under the
+restricted loader. As a REPL user you notice nothing, except that the server
+now starts and accepts connections with every Scripting switch off; what a
+form may do is still decided by those switches alone.
+
+`acceptance/nrepl_in_app.py` checks this in the real application: it starts
+the Freeplane build twice with throwaway profiles (every switch off; file read
+on with CIDER), connects over nREPL and writes `result.json`. Build first, then
+run it from the repository root; it opens a Freeplane window each time:
+
+```
+./gradlew build -x test
+python3 freeplane_plugin_clojure/acceptance/nrepl_in_app.py --bin BIN --out build/acceptance
+```
+
+See `acceptance/README.md` for what each check proves.
+
 ## Limitations
 
 - Clojure cannot be used for formulas. Formulas are Groovy only.

@@ -13,6 +13,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.AllPermission;
 import java.security.Permission;
 import java.security.Policy;
 import java.security.ProtectionDomain;
@@ -341,6 +342,166 @@ public class ClojureNreplServiceTest {
         } finally {
             System.setSecurityManager(originalManager);
             Policy.setPolicy(originalPolicy);
+        }
+    }
+
+    private static final class Connection implements Closeable {
+        final Closeable transport;
+        final Object client;
+
+        Connection(int port) {
+            Clojure.var("clojure.core", "require").invoke(Symbol.intern("nrepl.core"));
+            transport = (Closeable) Clojure.var("nrepl.core", "connect").invoke(Keyword.intern("port"), port);
+            client = Clojure.var("nrepl.core", "client").invoke(transport, 10000);
+        }
+
+        String newSession() {
+            return (String) Clojure.var("nrepl.core", "new-session").invoke(client);
+        }
+
+        Object message(Object... keysAndValues) {
+            Object responses = Clojure.var("nrepl.core", "message").invoke(client, RT.mapUniqueKeys(keysAndValues));
+            return Clojure.var("nrepl.core", "combine-responses").invoke(responses);
+        }
+
+        Object sendOnly(Object... keysAndValues) {
+            return Clojure.var("nrepl.core", "message").invoke(client, RT.mapUniqueKeys(keysAndValues));
+        }
+
+        String sessionValue(String session, String code) {
+            Object combined = message(Keyword.intern("op"), "eval", Keyword.intern("code"), code,
+                Keyword.intern("session"), session);
+            Object values = field(combined, "value");
+            assertThat(values).as("eval of %s answered %s", code, combined).isNotNull();
+            return String.valueOf(Clojure.var("clojure.core", "first").invoke(values));
+        }
+
+        @Override
+        public void close() throws java.io.IOException {
+            transport.close();
+        }
+    }
+
+    private static String firstScriptClassLoaderAbove(String form) {
+        return "(loop [l (.getClassLoader (class " + form + "))] "
+            + "(cond (nil? l) nil "
+            + "(instance? org.freeplane.plugin.script.ScriptClassLoader l) (System/identityHashCode l) "
+            + ":else (recur (.getParent l))))";
+    }
+
+    @Test
+    public void theServerLoaderIsPermissiveAndTheSessionLoaderIsNot() {
+        permissions.flags.put(ScriptingPermissions.RESOURCES_EXECUTE_SCRIPTS_WITHOUT_READ_RESTRICTION, false);
+        ClojureNreplService service = startedService();
+
+        assertThat(service.serverClassLoader().implies(new FilePermission("/x", "read"))).isTrue();
+        assertThat(service.scriptClassLoader().implies(new FilePermission("/x", "read"))).isFalse();
+    }
+
+    // Clojure loads a namespace once per JVM, so nREPL's classes descend from the server loader of the first
+    // service started in this test JVM; every service's server loader is recorded to find that one.
+    private static final List<ScriptClassLoader> SERVER_LOADERS_OF_EARLIER_SERVICES = new ArrayList<ScriptClassLoader>();
+
+    @After
+    public void recordServerLoaders() {
+        for (ClojureNreplService service : startedServices) {
+            if (service.serverClassLoader() != null) {
+                SERVER_LOADERS_OF_EARLIER_SERVICES.add(service.serverClassLoader());
+            }
+        }
+    }
+
+    @Test
+    public void nreplsOwnClassesDescendFromTheServerLoader() throws Exception {
+        ClojureNreplService service = startedService();
+        List<ScriptClassLoader> serverLoaders = new ArrayList<ScriptClassLoader>(SERVER_LOADERS_OF_EARLIER_SERVICES);
+        serverLoaders.add(service.serverClassLoader());
+
+        try (Connection connection = new Connection(service.boundPort())) {
+            String session = connection.newSession();
+            String probe = connection.sessionValue(session, firstScriptClassLoaderAbove("nrepl.server/start-server"));
+
+            ScriptClassLoader loadedNrepl = null;
+            for (ScriptClassLoader serverLoader : serverLoaders) {
+                if (probe.equals(Integer.toString(System.identityHashCode(serverLoader)))) {
+                    loadedNrepl = serverLoader;
+                }
+            }
+            assertThat(loadedNrepl).as("server loader with identity hash %s", probe).isNotNull();
+            assertThat(loadedNrepl.implies(new AllPermission())).isTrue();
+            assertThat(probe).isNotEqualTo(Integer.toString(System.identityHashCode(service.scriptClassLoader())));
+            if (SERVER_LOADERS_OF_EARLIER_SERVICES.isEmpty()) {
+                assertThat(loadedNrepl).isSameAs(service.serverClassLoader());
+            }
+        }
+    }
+
+    @Test
+    public void sessionCompiledClassesDescendFromTheSessionLoader() throws Exception {
+        ClojureNreplService service = startedService();
+
+        try (Connection connection = new Connection(service.boundPort())) {
+            String session = connection.newSession();
+            String probe = connection.sessionValue(session, firstScriptClassLoaderAbove("(fn [])"));
+
+            assertThat(probe).isEqualTo(Integer.toString(System.identityHashCode(service.scriptClassLoader())));
+            assertThat(probe).isNotEqualTo(Integer.toString(System.identityHashCode(service.serverClassLoader())));
+        }
+    }
+
+    @Test
+    public void afterAnInterruptTheSessionStillCompilesUnderTheSessionLoader() throws Exception {
+        ClojureNreplService service = startedService();
+
+        try (Connection connection = new Connection(service.boundPort())) {
+            String session = connection.newSession();
+            // the session thread is replaced only when an evaluation is running
+            connection.sendOnly(Keyword.intern("op"), "eval", Keyword.intern("code"), "(Thread/sleep 60000)",
+                Keyword.intern("session"), session, Keyword.intern("id"), "long-running");
+            Object interrupted = null;
+            for (int attempt = 0; attempt < 100; attempt++) {
+                interrupted = connection.message(Keyword.intern("op"), "interrupt", Keyword.intern("session"), session,
+                    Keyword.intern("interrupt-id"), "long-running");
+                if (!String.valueOf(field(interrupted, "status")).contains("session-idle")) {
+                    break;
+                }
+                Thread.sleep(50);
+            }
+            assertThat(String.valueOf(field(interrupted, "status"))).as("interrupt answered %s", interrupted)
+                .doesNotContain("session-idle").doesNotContain("error");
+            String probe = connection.sessionValue(session, firstScriptClassLoaderAbove("(fn [])"));
+
+            assertThat(probe).isEqualTo(Integer.toString(System.identityHashCode(service.scriptClassLoader())));
+            assertThat(probe).isNotEqualTo(Integer.toString(System.identityHashCode(service.serverClassLoader())));
+        }
+    }
+
+    @Test
+    public void ciderMiddlewareNamespacesAreLoadedAtStartUnderTheServerLoader() throws Exception {
+        ClojureNreplService service = service(0, true);
+        long begin = System.nanoTime();
+        service.start();
+        System.out.println("T6: start() with CIDER middleware took " + (System.nanoTime() - begin) / 1000000 + " ms");
+        assertThat(service.isRunning()).isTrue();
+        List<ScriptClassLoader> serverLoaders = new ArrayList<ScriptClassLoader>(SERVER_LOADERS_OF_EARLIER_SERVICES);
+        serverLoaders.add(service.serverClassLoader());
+
+        try (Connection connection = new Connection(service.boundPort())) {
+            String session = connection.newSession();
+            assertThat(connection.sessionValue(session, "(some? (find-ns 'cider.nrepl.middleware.complete))"))
+                .isEqualTo("true");
+            String probe = connection.sessionValue(session,
+                firstScriptClassLoaderAbove("cider.nrepl.middleware.complete/handle-complete"));
+
+            ScriptClassLoader loadedCider = null;
+            for (ScriptClassLoader serverLoader : serverLoaders) {
+                if (probe.equals(Integer.toString(System.identityHashCode(serverLoader)))) {
+                    loadedCider = serverLoader;
+                }
+            }
+            assertThat(loadedCider).as("server loader with identity hash %s", probe).isNotNull();
+            assertThat(loadedCider.implies(new AllPermission())).isTrue();
+            assertThat(probe).isNotEqualTo(Integer.toString(System.identityHashCode(service.scriptClassLoader())));
         }
     }
 
