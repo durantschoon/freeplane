@@ -28,7 +28,7 @@ G="./gradlew -Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java
 | Java 8 API | `git diff` shows no Java 9+ API or syntax (`Files.readString`, `List.of`, `var`, `String.isBlank`, ...). `-source 8` on JDK 25 does not catch these. |
 
 Baseline (2026-11-20, `350a4a726d`): Clojure plugin 1 JUnit test (wrapping 2 `clojure.test`
-tests) passing; script plugin 99/99 passing. After stages 01-02 (`6442b71fde`): Clojure plugin 16, script plugin 99. After stages 03-05 (`6ef05fc24c`): Clojure plugin 38, script plugin 99. After stages 06-10 (`fbe93cd989`): Clojure plugin 56 (+30 `clojure.test` tests in the runner), script plugin 99. After stage 11 (`98578f933c`): Clojure plugin 76 with 1 skipped (+37 `clojure.test` in the runner), script plugin 104.
+tests) passing; script plugin 99/99 passing. After stages 01-02 (`6442b71fde`): Clojure plugin 16, script plugin 99. After stages 03-05 (`6ef05fc24c`): Clojure plugin 38, script plugin 99. After stages 06-10 (`fbe93cd989`): Clojure plugin 56 (+30 `clojure.test` tests in the runner), script plugin 99. After stage 11 (`98578f933c`): Clojure plugin 76 with 1 skipped (+37 `clojure.test` in the runner), script plugin 104. After stage 12 (`9857445104`): Clojure plugin 81 with 1 skipped (+41 `clojure.test` in the runner), script plugin 104; `build -x test` and the in-app acceptance (`freeplane_plugin_clojure/acceptance/`) are gates from stage 12 on.
 
 On the Mac itself (host `mac`, stage 11 onward when a stage says so) use `J=~/.sdkman/candidates/java/current`
 (JDK 21) in place of the Guix path, add `--max-workers=2`, and expect the `SecurityManager` enforcement test to skip.

@@ -64,3 +64,8 @@ re-plan instead of pushing.
 ## Amendments
 
 (none yet)
+
+- **2026-12-04 (Durant, "merge both"):** stage 12 (fork) and stage 01 (private extensions) were merged on
+  Durant's instruction before his Spacemacs CIDER acceptance had been run. The quality-bar answer "Durant's
+  manual CIDER acceptance before merge" is superseded for these two stages by this entry; the acceptance
+  itself stays part of the milestone's done-condition (it is the "CIDER from Spacemacs" half).

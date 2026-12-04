@@ -478,12 +478,12 @@ Clojure work.
   `ScriptClassLoader` with the permissive set and keep sessions on the restricted one
   (coordinator's recommendation; a D-001 amendment and a small stage). Stage 11 report,
   Open question 1.
-- [ ] **Agent client and first use** (private-extensions, not the fork):
+- [x] **Agent client and first use** (private-extensions, not the fork): (done 2026-12-04 in private-extensions: `scripts/freeplane_nrepl.clj`, `bb nrepl`; `scripts/tidy_problem_stack.clj` run through it in the in-app acceptance, one undo step)
   `scripts/freeplane_nrepl.clj` for Babashka (`bencode.core` is built in),
   sending one form and printing the value; then
   `private-extensions/scripts/tidy_problem_stack.groovy` ported to Clojure as
   the acceptance run.
-- [ ] **Acceptance.** `cider-connect-clj` from Spacemacs (`, s c` in the
+- [ ] **Acceptance.** (automated half done: the fork's `acceptance/nrepl_in_app.py` and private-extensions' `bb nrepl-acceptance` pass in the running app, 2026-12-02/04; `FREEPLANE_PERMISSIONS.md` lists both switches; the Spacemacs half below is still Durant's) `cider-connect-clj` from Spacemacs (`, s c` in the
   Clojure layer, holy-mode: `M-x cider-connect-clj`) to the port;
   `(fp/text (repl/current-node))` returns the selected node's text; the
   ported tidy script, sent by the Babashka client, hides attributes, sets the
