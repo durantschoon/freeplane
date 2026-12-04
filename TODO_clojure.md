@@ -530,6 +530,34 @@ the other way round; `fp` state cannot be shared between the two.
 - [ ] **Measure** startup and first-script time before and after; then the
   `fp` namespace is loaded once.
 
+### C3 — The bundle's Clojure compiles every namespace from source (found 2026-12-04)
+
+Found from a CIDER `ClassCastException` on `clojure.pprint.PrettyFlush`
+(`DynamicClassLoader@5791d9bf` vs `BundleClassLoader`). `RT.load` uses a
+namespace's AOT `__init.class` only when its URL's `lastModified` is strictly
+greater than the `.clj`'s. Knopflerfish `bundle://` URLs report one time for
+every entry (`1796422487604` for both `clojure/pprint__init.class` and
+`clojure/pprint.clj`), so `clojure.core`, `clojure.string`, `clojure.walk`,
+`clojure.pprint` and the rest compiled from source on every start. For
+`clojure.pprint` that breaks printing: the source-compiled `definterface`
+defines a second `PrettyFlush` in a `DynamicClassLoader`, while `proxy` finds the
+AOT `proxy$java.io.Writer$IDeref$PrettyFlush$4923d848` in the jar by name, which
+implements the bundle's `PrettyFlush`; `(instance? PrettyFlush writer)` is
+false and `pprint` throws. Probed live over nREPL 2026-12-04. Workaround until
+deployed: `(setq cider-print-fn 'pr)`.
+
+- [x] **Fix**: `JarTimestampResourceLoader` sits between the bundle loader and
+  the nREPL service's two `ScriptClassLoader`s. It returns the bundle's URL with a
+  connection whose `getLastModified` is the entry time from
+  `plugins/org.freeplane.plugin.clojure/lib/*.jar` (the class entries are a
+  minute newer than the sources), and whose stream is the bundle's, opened
+  privileged. It defines no classes, so there is still one runtime. Unit tests:
+  `JarTimestampResourceLoaderTest`.
+- [ ] **In-app check**: after a rebuild and restart, `(class clojure.core/map)`
+  and `(class clojure.pprint/write)` are defined by the bundle loader, and
+  `(clojure.pprint/pprint {:a 1})` prints.
+- [ ] **Scripts** (C2) get the same loader once they run on the bundle's runtime.
+
 ---
 
 ## Done (already in tree)
