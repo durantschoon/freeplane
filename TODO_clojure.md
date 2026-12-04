@@ -496,6 +496,40 @@ Clojure work.
 - [ ] **Clojure add-on JAR support** via existing script classpath machinery
 - [ ] **Dedicated Clojure script editor actions** only if JSR-223 + generic script editor is insufficient
 
+### C2 — Scripts run in a second Clojure runtime (found 2026-12-04)
+
+Found while building the LLM edit state in private-extensions
+(`docs/LLM_EDIT_STATE.md` there, "Found while building"). `GenericScript`
+runs a `.clj` script with the context class loader set to a
+`ScriptClassLoader` whose parent is the **script** plugin's bundle, which
+cannot see `org.clojure`, and whose URL list includes every plugin's `lib/`
+directory (`ScriptingConfiguration` adds `plugins/*/lib/*.jar`). The classes
+Clojure compiles for the script are defined by a `DynamicClassLoader` under
+that loader, so they resolve `clojure.lang.*` from
+`plugins/org.freeplane.plugin.clojure/lib/clojure-1.12.2.jar`: a second
+runtime. Probe from a REPL: `clojure.lang.RT` loaded through such a class's
+loader is not `identical?` to the REPL's (code source `file:.../lib/clojure-1.12.2.jar`
+vs `bundle://3`). The nREPL service's loaders are parented on the Clojure
+plugin's bundle (D-001a) and use the bundle's copy.
+
+Consequences: `freeplane.script` is loaded twice (startup cost, memory);
+namespaces and vars defined by scripts are invisible to nREPL sessions and
+the other way round; `fp` state cannot be shared between the two.
+
+- [ ] **Reproduce in a test**: a `GenericScript`-run `.clj` that defines a
+  namespace, then `Namespace.find` from the plugin's runtime returns null.
+- [ ] **Fix**: compile and run scripts under a loader parented on the Clojure
+  plugin's bundle loader, as the nREPL service already does, keeping a
+  `ScriptClassLoader` with the effective `ScriptingPermissions` in the chain
+  so `ScriptingPolicy` still applies (D-001). Candidates: bind
+  `Compiler/LOADER` in `ClojureCompiledScript.eval` to a `DynamicClassLoader`
+  over a per-execution `ScriptClassLoader.createClassLoader(bundleLoader)`
+  with `applyPermissions(context.getEffectivePermissions())`; or exclude the
+  Clojure jar from the script classpath and export `clojure.*` from the
+  bundle so the script loader's parent-first lookup finds it.
+- [ ] **Measure** startup and first-script time before and after; then the
+  `fp` namespace is loaded once.
+
 ---
 
 ## Done (already in tree)
