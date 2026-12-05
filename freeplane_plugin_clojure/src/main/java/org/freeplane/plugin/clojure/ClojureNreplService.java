@@ -90,6 +90,8 @@ final class ClojureNreplService {
             sessionLoader.applyPermissions(permissionSource.current());
             scriptClassLoader = sessionLoader;
             Thread.currentThread().setContextClassLoader(serverLoader);
+            step = "redirecting bundle loads";
+            redirectBundleLoads();
             step = "namespace freeplane.repl";
             ClojureUserNamespace.get();
             IFn require = Clojure.var("clojure.core", "require");
@@ -115,6 +117,12 @@ final class ClojureNreplService {
         } catch (Throwable failure) {
             LogUtils.severe("Clojure nREPL server failed at " + step + " (class loader "
                     + Thread.currentThread().getContextClassLoader() + "): " + failure, failure);
+        }
+    }
+
+    private void redirectBundleLoads() {
+        if (pluginLoader instanceof JarTimestampResourceLoader) {
+            BundleLoadRedirect.install(pluginLoader.getParent(), pluginLoader);
         }
     }
 

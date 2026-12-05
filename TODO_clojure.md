@@ -553,9 +553,25 @@ deployed: `(setq cider-print-fn 'pr)`.
   minute newer than the sources), and whose stream is the bundle's, opened
   privileged. It defines no classes, so there is still one runtime. Unit tests:
   `JarTimestampResourceLoaderTest`.
-- [ ] **In-app check**: after a rebuild and restart, `(class clojure.core/map)`
-  and `(class clojure.pprint/write)` are defined by the bundle loader, and
-  `(clojure.pprint/pprint {:a 1})` prints.
+- [x] **Fix, part 2**: the timestamps alone left `clojure.main`, `clojure.edn`,
+  `clojure.walk`, `clojure.spec.alpha` and others compiled from source. An AOT
+  namespace's `ns` form runs its requires under `with-loading-context`, which
+  binds `Compiler/LOADER` to the namespace's defining loader, the bare bundle
+  loader, so those loads never reach `JarTimestampResourceLoader`.
+  `BundleLoadRedirect` wraps the `:redef` var `clojure.core/load`: a load whose
+  base loader is the bundle loader runs with `Compiler/LOADER` bound to a
+  `DynamicClassLoader` over `JarTimestampResourceLoader`. The service installs it
+  through `RT.var` before anything touches `clojure.java.api.Clojure`, whose
+  static init runs `RT.doInit` and requires `clojure.core.server`, and it is Java
+  so that no source compile (and no macro spec check, which loads
+  `clojure.spec.alpha`) runs first. Unit tests: `BundleLoadRedirectTest`.
+- [x] **In-app check** (2026-12-04, worktree build): 23 `clojure.*` namespaces
+  are defined by the bundle loader, `(instance? PrettyFlush writer)` is true and
+  `(clojure.pprint/pprint {:a 1 :b [1 2 3]})` prints. Two remain from source:
+  `clojure.core.specs.alpha`, which ships no AOT classes, and `clojure.string`,
+  which `clojure.java.io` requires while `RT`'s static initializer is still
+  loading `clojure.core`, before `load` can be wrapped. It defines only
+  functions, so the double-definition failure cannot reach it.
 - [ ] **Scripts** (C2) get the same loader once they run on the bundle's runtime.
 
 ---
