@@ -17,6 +17,7 @@
  */
 package org.freeplane.plugin.clojure;
 
+import java.io.File;
 import java.net.URL;
 import java.util.Hashtable;
 import java.util.Objects;
@@ -82,12 +83,18 @@ public class Activator implements BundleActivator {
                 return;
             }
             nreplService = new ClojureNreplService(parsed.settings(),
-                new java.io.File(resourceController.getFreeplaneUserDirectory()),
-                ClojureNreplService.class.getClassLoader(), permissionSource(resourceController));
+                new File(resourceController.getFreeplaneUserDirectory()),
+                clojureRuntimeLoader(resourceController), permissionSource(resourceController));
             nreplService.start();
         } catch (Throwable failure) {
             LogUtils.severe("Clojure nREPL server not started: " + failure, failure);
         }
+    }
+
+    private ClassLoader clojureRuntimeLoader(ResourceController resourceController) {
+        File pluginLibDirectory = new File(new File(new File(resourceController.getInstallationBaseDir(), "plugins"),
+            Activator.class.getPackage().getName()), "lib");
+        return new JarTimestampResourceLoader(pluginLibDirectory, ClojureNreplService.class.getClassLoader());
     }
 
     private PermissionSource permissionSource(final ResourceController resourceController) {
