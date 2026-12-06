@@ -152,9 +152,13 @@ freeplane_plugin_rama    →  Rama lifecycle + module registry + script facade (
 
 ### A3.1 — Follow-ups found in Phase 3
 
-- [ ] **Manual preflight in the running app** (no GUI here). Checklist in `freeplane_plugin_clojure/README.md`:
-  run a script using `fp`, see `println` output, undo a script with one Ctrl+Z, confirm two scripts don't share `def`s,
-  check that a syntax error points at its line, and read `(fp/compatibility c)`. Record results here.
+- [x] **Manual preflight in the running app** (passed, Durant, 2026-12-05: all five items of the
+  `freeplane_plugin_clojure/README.md` checklist, run from the Scripts menu in the Mac source build at `35144f8a74`,
+  JDK 21, `ProtonMetaMap.mm` open: `examples/hello.clj` output shown; `examples/basic.clj` undone by one Ctrl+Z;
+  two scripts do not share `def`s and a `let` binding stays inside its script; a syntax error on line 3 is reported
+  at line 3; `(fp/compatibility c)` shows the running Clojure and Freeplane versions under `:found`). Earlier
+  machine evidence: stage 12's in-app acceptance (bundle loads, Scripting switches enforced) and the
+  private-extensions Babashka client (`fp` calls, output and one undo over nREPL).
 - [ ] **Measure per-script runtimes in the app.** Each loaded script gets its own Clojure runtime (`ScriptClassLoader`
   parent can't see Clojure). Startup was ~110-135 ms in a warm JVM (Fable); memory not yet measured.
 - [ ] **`@ExecutionModes` menu placement for `.clj`.** `ScriptMetaData` regex-matches whole file text regardless of
