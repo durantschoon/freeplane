@@ -69,3 +69,19 @@ re-plan instead of pushing.
   Durant's instruction before his Spacemacs CIDER acceptance had been run. The quality-bar answer "Durant's
   manual CIDER acceptance before merge" is superseded for these two stages by this entry; the acceptance
   itself stays part of the milestone's done-condition (it is the "CIDER from Spacemacs" half).
+
+- **2026-12-06 (Durant, in the efreeplane-customizations session `f8fc2e57`): a new milestone, "PercentageBars
+  widget", forecast in the private-extensions series from its stage 04.** Destination: the `PercentageBars` design
+  node of `NearFuture.mm` (proton era metamap) as a JavaFX widget inside Freeplane, written in Clojure in
+  private-extensions (`scripts/`), loaded by the startup hooks the way the script panel is. Done when a JavaFX window
+  built from Clojure shows the selected node's subtree as percentage bars (children are rows or bands, grandchildren
+  checkpoints, the `button_ok` icon means reached), clicking a checkpoint toggles that icon in the map inside one
+  undo step, clicking a row label selects its node, a Refresh button re-reads, and the widget re-renders on map
+  changes. Band zoom and drag-reorder are later stages. Non-goals: Pluto notebooks (weighed the same day and set
+  aside: "I plan to make more of these 'widgets' that get added to freeplane"); HTML or web rendering; Java ("this
+  work on freeplane should always be done in clojure"); any fork change in this milestone. Quality bar: the project's
+  gates (`bb test-scripts`, an in-app acceptance on a throwaway profile that opens a window, the privacy gate).
+  Appetite: 2 working days actually spent. Known unknowns: whether the Clojure `-R` startup script's class loader sees
+  the profile's `lib` jars as the 2026-12-02 Groovy spike's did; JavaFX thread against the EDT; the security manager
+  on JavaFX callbacks (the spike needed `doPrivileged` at entries). Overnight autonomy granted the same day: on green
+  gates the coordinator reviews, merges and pushes without Durant.
