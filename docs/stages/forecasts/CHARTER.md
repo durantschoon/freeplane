@@ -85,3 +85,36 @@ re-plan instead of pushing.
   the profile's `lib` jars as the 2026-12-02 Groovy spike's did; JavaFX thread against the EDT; the security manager
   on JavaFX callbacks (the spike needed `doPrivileged` at entries). Overnight autonomy granted the same day: on green
   gates the coordinator reviews, merges and pushes without Durant.
+
+- **2026-12-18 (Durant, in the efreeplane-customizations session, coordinator Fable 5.1): a new milestone, "Agent
+  conversation tree: parity, options, one pruning experiment", forecast in the private-extensions series from its
+  stage 05.** The MVP of 2026-12-17 (`docs/AGENT_CONVERSATION.md`: only the compressed path to the root is sent)
+  is the base. Durant's direction, verbatim from the session: "Currently, the big block of text is even worse than
+  what we see as marked-up text in a terminal. We want to be even better. First, we should aim for parity, so maybe
+  showing HTML with italicized and bold text and bulleted lists. Then we can do a version which takes advantage of
+  the fact that we're in a tree, and we could show multiple choices that the user could take: not the mutually
+  exclusive choices that are usually shown, but some that are like that, where both might lead to a good result.
+  Maybe we want to go back and explore them both, and the context would only take the decisions in the path to the
+  parent above it." On the options: "Unexplored options should count as noise to save on context." On the
+  experiments: "maybe the right way to do this is to experiment by formalizing hypotheses and then testing them. So
+  we can do different ranges from extreme pruning with a very thin summarization to leaving more and more in the
+  main trunk. Maybe even we duplicate work and see which one does better on multiple occasions and try to build a
+  theory for how to do it best. go ahead with parity first. multi staged branches"; "you have permission to run some
+  experiments, maybe first collecting best practices on that from the literature" (literature review filed as
+  `docs/research/context_pruning_literature.md` in private-extensions). Added mid-session: "As these threads get
+  large, it's going to be very important that the files split automatically to keep them reasonably small sized."
+  and "when we have information spread over many files, we should maintain a RAG with whatever works best, cosine
+  similarity, I don't know, so we can find related concepts quickly no matter where they are in the subdirectories."
+  Interview answers (AskUserQuestion): **destination** "Parity + options + one experiment": rendered Markdown in
+  nodes, agent-proposed options as children, and one pruning experiment run end to end with a written result.
+  **Appetite** 3 working days actually spent. **Non-goals** (all four offered were chosen): JavaFX WebView, slides,
+  animations (parity uses Freeplane's own Markdown); the Spacemacs ASCII version; storage in zefr and Codex agents;
+  changes to the Freeplane fork. **Judge** for the experiments: blind human preference ("You compare paired answers
+  from two levels without knowing which is which; the harness records your choice"). Quality bar: the project's
+  gates (`bb test-scripts`, the existing in-app acceptances still green, the privacy gate) plus Durant's manual check
+  of each rendering change in his running Freeplane after merge; an automated in-app acceptance is not required
+  for stages whose only observable is rendering, since the agent (`claude -p`) cannot be run unattended in a gate.
+  Known unknowns: the Markdown plugin's node format from script code; details rendering width; the two Clojure
+  runtimes (fork C2) for any new acceptance; the cost and wall time of duplicated `claude -p` runs in the experiment.
+  Automatic map splitting and the retrieval index are on the route (`ROUTE-agent-conversation.md` in the envelope)
+  after this horizon unless the experiment needs them first.
