@@ -4,6 +4,9 @@
  * Copyright (C) 2006 Karsten Pawlik
  * Copyright (C) 2006 Dimitri Polivaev
  *
+ * Modified by Durant Schoon, 2026-12-19: shows the ZPlane splash image and draws
+ * the version in ZPlane ink.
+ *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation; either version 2
@@ -46,7 +49,7 @@ public class FreeplaneSplashModern extends JWindow {
 	 *
 	 */
 	private static final long serialVersionUID = 1L;
-	private static final String FREEPLANE_SPLASH_PNG = "/images/Freeplane_splash.png";
+	private static final String FREEPLANE_SPLASH_PNG = "/images/ZPlane_splash.png";
 	private Font versionTextFont = null;
 
 	public FreeplaneSplashModern(final JFrame frame) {
@@ -90,7 +93,7 @@ public class FreeplaneSplashModern extends JWindow {
 		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 		final FreeplaneVersion version = FreeplaneVersion.getVersion();
 		final String versionString = getVersionText(version);
-		g2.setColor(Color.WHITE);
+		g2.setColor(new Color(0x21, 0x1e, 0x1a));
 		createVersionTextFont();
 		final float versionFontSize= 20;
 		g2.setFont(versionTextFont.deriveFont(versionFontSize));

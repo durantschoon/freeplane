@@ -4,6 +4,9 @@
  *
  *  This file is modified by Dimitry Polivaev in 2008.
  *
+ *  Modified by Durant Schoon, 2026-12-19: the About dialog opens with the ZPlane
+ *  notice crediting Freeplane and FreeMind.
+ *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
  *  the Free Software Foundation, either version 2 of the License, or
@@ -59,6 +62,11 @@ class AboutAction extends AFreeplaneAction {
 	@Override
 	public void actionPerformed(final ActionEvent e) {
 		Box box = Box.createVerticalBox();
+		addMessage(box, "ZPlane, a modified version of Freeplane");
+		addMessage(box, "<html><body style='width: 460px'>Based on Freeplane " + FreeplaneVersion.getVersion()
+				+ " by Dimitry Polivaev and the Freeplane team (freeplane.org), itself derived from FreeMind."
+				+ " Licensed under the GNU GPL v2 or later; modified by Durant Schoon, 2026,"
+				+ " source: github.com/durantschoon/freeplane (branch zplane).</body></html>");
 		String about = TextUtils.getText("about_text") + " " + FreeplaneVersion.getVersion();
 		addUri(box, "homepage_url", about);
 		addUri(box, "copyright_url", TextUtils.getText("copyright"));

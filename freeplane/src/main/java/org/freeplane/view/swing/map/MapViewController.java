@@ -4,6 +4,9 @@
  *
  *  This file is modified by Dimitry Polivaev in 2008.
  *
+ *  Modified by Durant Schoon, 2026-12-19: the frame title shows the ApplicationName
+ *  property (ZPlane) where the mode_title text says Freeplane.
+ *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
  *  the Free Software Foundation, either version 2 of the License, or
@@ -966,7 +969,8 @@ public class MapViewController implements IMapViewManager , IMapViewChangeListen
 		ModeController modeController = Controller.getCurrentModeController();
 		if (modeController != null) {
 			final Object[] messageArguments = { TextUtils.getText(("mode_" + modeController.getModeName())) };
-			final MessageFormat formatter = new MessageFormat(TextUtils.getText("mode_title"));
+			final MessageFormat formatter = new MessageFormat(TextUtils.getText("mode_title")
+					.replace("Freeplane", ResourceController.getResourceController().getProperty("ApplicationName", "Freeplane")));
 			String modeName = formatter.format(messageArguments);
 			String viewName = "";
 			final MapModel model = getMap();
