@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+# Modified by Durant Schoon, 2026-12-19: the macOS menu bar and Dock name this program ZPlane.
 
 # we only want to test the script, not Freeplane itself
 if ( echo "${DEBUG}" | grep -qe "script" ); then
@@ -153,7 +154,7 @@ else
 fi
 
 if [ "`echo $OSTYPE | cut -b1-6`" = "darwin" ]; then
-	xdockname='-Xdock:name=Freeplane'
+	xdockname='-Xdock:name=ZPlane'
 else
 	xdockname=""
 fi
@@ -209,7 +210,7 @@ fi
 
 if [ "$(uname)" = "Darwin" ]; then
 	JAVA_OPTS="-Xdock:icon=${freedir}/freeplane256.png $JAVA_OPTS"
-	JAVA_OPTS="-Xdock:name=Freeplane $JAVA_OPTS"
+	JAVA_OPTS="-Xdock:name=ZPlane -Dapple.awt.application.name=ZPlane $JAVA_OPTS"
 fi
 
 # enable this in order to turn off the splash screen:

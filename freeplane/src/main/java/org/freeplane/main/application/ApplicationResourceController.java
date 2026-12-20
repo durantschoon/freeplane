@@ -4,6 +4,8 @@
  *
  *  This file is created by Dimitry Polivaev in 2008.
  *
+ *  Modified by Durant Schoon, 2026-12-19: the startup system info logs zplane_version.
+ *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
  *  the Free Software Foundation, either version 2 of the License, or
@@ -79,6 +81,8 @@ public class ApplicationResourceController extends ResourceController {
 
 		info.append("; freeplane_xml_version = ");
 		info.append(FreeplaneVersion.XML_VERSION);
+		info.append("\nzplane_version = ");
+		info.append(ResourceController.getResourceController().getProperty("zplane_version"));
 		if(! revision.equals("")){
 			info.append("\ngit revision = ");
 			info.append(revision);

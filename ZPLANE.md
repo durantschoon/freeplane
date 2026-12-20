@@ -10,6 +10,17 @@ or (at your option) any later version. See `license.txt`. The licence and every 
 the source are unchanged. Anyone given a copy of ZPlane is entitled to its complete source code,
 which is the `zplane` branch named above.
 
+## Version
+
+ZPlane carries its own version beside Freeplane's: "ZPlane 0.1.0-alpha (based on Freeplane 1.13.4)".
+The single source is `zplane_version` in `freeplane/src/viewer/resources/freeplane.properties`.
+Freeplane's own `freeplane_version` (`version.properties`), file formats, the update check and the
+user profile do not change with it.
+
+- The minor number rises with each batch of features Durant calls done (0.1.0, 0.2.0, ...).
+- "-alpha" becomes "-beta" when someone else could install ZPlane from written steps.
+- Each release is tagged `zplane-v<version>` on the `zplane` branch (the first: `zplane-v0.1.0-alpha`).
+
 ## Changes from Freeplane
 
 On the `clojure-plugin` branch (intended for upstream): the Clojure scripting plugin
@@ -23,8 +34,17 @@ On the `clojure-plugin` branch (intended for upstream): the Clojure scripting pl
 - 2026-12-19: the About dialog opens with "ZPlane, a modified version of Freeplane" and a line
   crediting Freeplane and FreeMind, the licence and this source; everything the Freeplane About shows
   follows unchanged.
+- 2026-12-19: ZPlane 0.1.0-alpha has its own version (`zplane_version`), shown on the splash
+  ("ZPlane 0.1.0-alpha" top right, "based on Freeplane 1.13.4" in the small line), in the first line
+  of About ("ZPlane 0.1.0-alpha, a modified version of Freeplane") and as a line
+  `zplane_version = 0.1.0-alpha` in the startup log.
+- 2026-12-19: the splash text is drawn in Georgia; the bundled Gentium subset drew the version's
+  periods so small at 20 px that "1.13.4" read as "1,13,4", and it has no glyphs for "ZPlane".
+- 2026-12-19: started from `freeplane.sh` on macOS, the menu bar and Dock name the program ZPlane
+  (`-Xdock:name=ZPlane`, `-Dapple.awt.application.name=ZPlane`). The stock macOS app bundle
+  (`mac.dist.gradle`) is unchanged.
 
 Unchanged on purpose: the user profile directory (`freeplane/1.12.x`), the single-instance lock,
-file formats and the `.mm` header, version numbers, plugin ids, log file names, menus, dialogs,
+file formats and the `.mm` header, Freeplane's version number, plugin ids, log file names, menus, dialogs,
 preferences, help and translations. Each changed source file carries a "Modified by Durant Schoon"
 line in its header comment.
