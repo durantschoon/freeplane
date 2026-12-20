@@ -6,6 +6,8 @@
  *
  * Modified by Durant Schoon, 2026-12-19: shows the ZPlane splash image and draws
  * the version in ZPlane ink.
+ * Modified by Durant Schoon, 2026-12-19: draws "ZPlane <zplane_version>" and "based on
+ * Freeplane <version>" in Georgia, whose period reads as a dot at this size.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -33,7 +35,6 @@ import java.awt.GraphicsDevice;
 import java.awt.GraphicsDevice.WindowTranslucency;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
-import java.io.InputStream;
 import java.net.URL;
 
 import javax.swing.ImageIcon;
@@ -50,7 +51,11 @@ public class FreeplaneSplashModern extends JWindow {
 	 */
 	private static final long serialVersionUID = 1L;
 	private static final String FREEPLANE_SPLASH_PNG = "/images/ZPlane_splash.png";
-	private Font versionTextFont = null;
+	private static final String SPLASH_TEXT_FONT_FAMILY = "Georgia";
+	private static final Color ZPLANE_INK = new Color(0x21, 0x1e, 0x1a);
+	private static final Color ZPLANE_PAPER = new Color(0xf6, 0xf1, 0xe7);
+	private static final int BASED_ON_LINE_X = 222;
+	private static final int BASED_ON_LINE_BASELINE = 184;
 
 	public FreeplaneSplashModern(final JFrame frame) {
 		super(frame);
@@ -66,19 +71,6 @@ public class FreeplaneSplashModern extends JWindow {
 		setSize(labelSize);
 	}
 
-	private void createVersionTextFont() {
-		if(versionTextFont != null){
-			return;
-		}
-		try (InputStream fontInputStream= ResourceController.getResourceController()
-		        .getResource("/fonts/gentium-subset.ttf").openStream()){
-			versionTextFont = Font.createFont(Font.TRUETYPE_FONT, fontInputStream);
-		}
-		catch (final Exception e) {
-			versionTextFont = new Font("Arial", Font.PLAIN, 12);
-		}
-    }
-
 	private final ImageIcon splashImage;
 	private final URL splashResource;
 
@@ -92,16 +84,23 @@ public class FreeplaneSplashModern extends JWindow {
 			return;
 		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 		final FreeplaneVersion version = FreeplaneVersion.getVersion();
-		final String versionString = getVersionText(version);
-		g2.setColor(new Color(0x21, 0x1e, 0x1a));
-		createVersionTextFont();
-		final float versionFontSize= 20;
-		g2.setFont(versionTextFont.deriveFont(versionFontSize));
+		final String versionString = "ZPlane " + ResourceController.getResourceController().getProperty("zplane_version");
+		g2.setColor(ZPLANE_INK);
+		g2.setFont(new Font(SPLASH_TEXT_FONT_FAMILY, Font.PLAIN, 20));
 		int versionStringWidth = g2.getFontMetrics().stringWidth(versionString);
 		int distanceToRightEdge = 48;
 		final int xCoordinate = splashImage.getIconWidth() - versionStringWidth - distanceToRightEdge;
 		final int yCoordinate = 28;
 		g2.drawString(versionString, xCoordinate, yCoordinate);
+		paintBasedOnLine(g2, "based on Freeplane " + getVersionText(version));
+	}
+
+	private void paintBasedOnLine(final Graphics2D g2, final String basedOnText) {
+		g2.setColor(ZPLANE_PAPER);
+		g2.fillRect(BASED_ON_LINE_X - 4, BASED_ON_LINE_BASELINE - 26, splashImage.getIconWidth() - BASED_ON_LINE_X - 12, 42);
+		g2.setColor(ZPLANE_INK);
+		g2.setFont(new Font(SPLASH_TEXT_FONT_FAMILY, Font.ITALIC, 22));
+		g2.drawString(basedOnText, BASED_ON_LINE_X, BASED_ON_LINE_BASELINE);
 	}
 
 	private String getVersionText(final FreeplaneVersion version) {
