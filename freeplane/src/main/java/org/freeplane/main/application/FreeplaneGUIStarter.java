@@ -4,6 +4,9 @@
  *
  *  This file is modified by Dimitry Polivaev in 2008.
  *
+ *  Modified by Durant Schoon, 2026-12-19: the main frame's initial title is the
+ *  ApplicationName property (ZPlane).
+ *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
  *  the Free Software Foundation, either version 2 of the License, or
@@ -194,9 +197,10 @@ public class FreeplaneGUIStarter implements FreeplaneStarter {
 					FrameController.setLookAndFeel(lookandfeel);
 					final GraphicsConfiguration storedFrameGraphicsConfiguration = ApplicationViewController
 					    .getStoredFrameGraphicsConfiguration();
+					final String applicationName = applicationResourceController.getProperty("ApplicationName", "Freeplane");
 					final JFrame frame = storedFrameGraphicsConfiguration != null
-							? new JFrame("Freeplane", storedFrameGraphicsConfiguration)
-							: new JFrame("Freeplane");
+							? new JFrame(applicationName, storedFrameGraphicsConfiguration)
+							: new JFrame(applicationName);
 					frame.setBounds(ApplicationViewController.getStoredFrameBounds(frame));
 					frame.setContentPane(new JPanel(){
 
