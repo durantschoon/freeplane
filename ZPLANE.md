@@ -45,6 +45,16 @@ On the `clojure-plugin` branch (intended for upstream): the Clojure scripting pl
   (`mac.dist.gradle`) is unchanged.
 - 2026-12-21: in the About dialog a blank line (a vertical space one text line high) separates the
   "ZPlane 0.1.0-alpha, a modified version of Freeplane" line from the credit below it.
+- 2026-12-21: a test-only system property, `-Dorg.freeplane.test.hiddenframe=true`, keeps the main
+  window from ever being shown, so an automated test run cannot take the keyboard of the person at
+  the machine (under macOS Stage Manager a test window took focus, and an iconified one was restored
+  on every map switch). Under it there is no splash; the main frame gets its native peer and is laid
+  out, so map views and their overlays can be painted offscreen, but `setVisible(true)` is never
+  called on it; it reports itself showing, so code that waits for a displayed map view runs; Swing's
+  revalidation, which skips windows that are not visible, is done for it by a small repaint manager;
+  and the re-show on opening a recent map and the de-iconify on a map-view switch do nothing.
+  Without the property nothing changes. It is for test launches only (the freeplane-customizations
+  acceptance harness); dialogs a test does not open would still show.
 
 Unchanged on purpose: the user profile directory (`freeplane/1.12.x`), the single-instance lock,
 file formats and the `.mm` header, Freeplane's version number, plugin ids, log file names, menus, dialogs,

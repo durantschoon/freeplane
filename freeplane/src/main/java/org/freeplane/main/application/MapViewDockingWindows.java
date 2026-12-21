@@ -4,6 +4,9 @@
  *
  *  This file is modified by Dimitry Polivaev in 2013.
  *
+ *  Modified by Durant Schoon, 2026-12-21: a map-view switch does not de-iconify the
+ *  main frame under the test-only system property org.freeplane.test.hiddenframe=true.
+ *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
  *  the Free Software Foundation, either version 2 of the License, or
@@ -561,7 +564,7 @@ class MapViewDockingWindows implements IMapViewChangeListener {
 					View dockedView = getContainingDockedWindow(pNewMap);
 					Frame window = JOptionPane.getFrameForComponent(dockedView);
 					int frameState = window.getExtendedState();
-					if((frameState & Frame.ICONIFIED) != 0)
+					if((frameState & Frame.ICONIFIED) != 0 && ! UITools.isHiddenMainFrame(window))
 						window.setExtendedState(frameState & ~Frame.ICONIFIED);
 					if(dockedView.isMinimized())
 						dockedView.restore();
