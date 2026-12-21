@@ -55,6 +55,9 @@ On the `clojure-plugin` branch (intended for upstream): the Clojure scripting pl
   and the re-show on opening a recent map and the de-iconify on a map-view switch do nothing.
   Without the property nothing changes. It is for test launches only (the freeplane-customizations
   acceptance harness); dialogs a test does not open would still show.
+- 2026-12-21: the splash's top edge sits on the screen's vertical centre (x stays centred; y is
+  half the screen height, lowered only if the splash's bottom would leave the screen), so ZPlane's
+  scripts can put their four-bar loading splash directly above it, its bottom on the same line.
 
 Unchanged on purpose: the user profile directory (`freeplane/1.12.x`), the single-instance lock,
 file formats and the `.mm` header, Freeplane's version number, plugin ids, log file names, menus, dialogs,

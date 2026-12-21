@@ -8,6 +8,8 @@
  * the version in ZPlane ink.
  * Modified by Durant Schoon, 2026-12-19: draws "ZPlane <zplane_version>" and "based on
  * Freeplane <version>" in Georgia, whose period reads as a dot at this size.
+ * Modified by Durant Schoon, 2026-12-21: the splash's top edge sits on the screen's
+ * vertical centre (x stays centred), its bottom kept on the screen.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -67,7 +69,9 @@ public class FreeplaneSplashModern extends JWindow {
 		setBackground(new Color(40, 75, 144, alpha));
 		final Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
 		final Dimension labelSize = new Dimension(splashImage.getIconWidth(), splashImage.getIconHeight());
-		setLocation(screenSize.width / 2 - (labelSize.width / 2), screenSize.height / 2 - (labelSize.height / 2));
+		final int topOnVerticalCentre = screenSize.height / 2;
+		final int topKeepingBottomOnScreen = screenSize.height - labelSize.height;
+		setLocation(screenSize.width / 2 - (labelSize.width / 2), Math.min(topOnVerticalCentre, topKeepingBottomOnScreen));
 		setSize(labelSize);
 	}
 
