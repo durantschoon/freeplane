@@ -7,6 +7,7 @@
  *  Modified by Durant Schoon, 2026-12-19: the About dialog opens with the ZPlane
  *  notice crediting Freeplane and FreeMind.
  *  Modified by Durant Schoon, 2026-12-19: the first line carries ZPlane's own version.
+ *  Modified by Durant Schoon, 2026-12-21: a blank line separates the ZPlane line from the credit.
  *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -24,6 +25,7 @@
 package org.freeplane.features.help;
 
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -65,6 +67,7 @@ class AboutAction extends AFreeplaneAction {
 		Box box = Box.createVerticalBox();
 		addMessage(box, "ZPlane " + ResourceController.getResourceController().getProperty("zplane_version")
 				+ ", a modified version of Freeplane");
+		addBlankLine(box);
 		addMessage(box, "<html><body style='width: 460px'>Based on Freeplane " + FreeplaneVersion.getVersion()
 				+ " by Dimitry Polivaev and the Freeplane team (freeplane.org), itself derived from FreeMind."
 				+ " Licensed under the GNU GPL v2 or later; modified by Durant Schoon, 2026,"
@@ -101,6 +104,15 @@ class AboutAction extends AFreeplaneAction {
 		}
 		textComponent.setAlignmentX(Component.LEFT_ALIGNMENT);
 		box.add(textComponent);
+	}
+
+	private void addBlankLine(Box box) {
+		final Component previousLine = box.getComponent(box.getComponentCount() - 1);
+		final int lineHeight = previousLine.getPreferredSize().height;
+		final Box.Filler blankLine = new Box.Filler(new Dimension(0, lineHeight), new Dimension(0, lineHeight),
+				new Dimension(Short.MAX_VALUE, lineHeight));
+		blankLine.setAlignmentX(Component.LEFT_ALIGNMENT);
+		box.add(blankLine);
 	}
 
 	private void addUri(Box box, String uriProperty, String message) {
