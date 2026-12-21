@@ -43,6 +43,8 @@ On the `clojure-plugin` branch (intended for upstream): the Clojure scripting pl
 - 2026-12-19: started from `freeplane.sh` on macOS, the menu bar and Dock name the program ZPlane
   (`-Xdock:name=ZPlane`, `-Dapple.awt.application.name=ZPlane`). The stock macOS app bundle
   (`mac.dist.gradle`) is unchanged.
+- 2026-12-21: in the About dialog a blank line (a vertical space one text line high) separates the
+  "ZPlane 0.1.0-alpha, a modified version of Freeplane" line from the credit below it.
 
 Unchanged on purpose: the user profile directory (`freeplane/1.12.x`), the single-instance lock,
 file formats and the `.mm` header, Freeplane's version number, plugin ids, log file names, menus, dialogs,
