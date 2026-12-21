@@ -4,6 +4,9 @@
  *
  *  This file author is Dimitry Polivaev
  *
+ *  Modified by Durant Schoon, 2026-12-21: under the test-only system property
+ *  org.freeplane.test.hiddenframe=true the main frame is never shown or raised.
+ *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
  *  the Free Software Foundation, either version 2 of the License, or
@@ -44,6 +47,7 @@ import java.awt.event.FocusListener;
 import java.awt.event.KeyEvent;
 import java.io.File;
 import java.net.URI;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.AbstractAction;
@@ -107,6 +111,19 @@ public class UITools {
 	}
 
 	public static final String MAIN_FREEPLANE_FRAME = "mainFreeplaneFrame";
+
+	public static final String HIDDEN_FRAME_PROPERTY = "org.freeplane.test.hiddenframe";
+
+	public static final boolean MAIN_FRAME_HIDDEN = hidesMainFrame(System.getProperties());
+
+	static boolean hidesMainFrame(Properties systemProperties) {
+		return "true".equals(systemProperties.getProperty(HIDDEN_FRAME_PROPERTY, "false"));
+	}
+
+	public static boolean isHiddenMainFrame(Component component) {
+		return MAIN_FRAME_HIDDEN && component instanceof Window
+				&& MAIN_FREEPLANE_FRAME.equals(component.getName());
+	}
 
 	@SuppressWarnings("serial")
     public static final class InsertEolAction extends AbstractAction {
@@ -786,7 +803,7 @@ public class UITools {
 					ownedWindow.setVisible(false);
 				}
 			}
-			if(window != null && ! window.isVisible()){
+			if(window != null && ! window.isVisible() && ! isHiddenMainFrame(window)){
 				window.setVisible(true);
 				window.toFront();
 			}

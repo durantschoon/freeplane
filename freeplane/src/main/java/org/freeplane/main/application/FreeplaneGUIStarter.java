@@ -7,6 +7,10 @@
  *  Modified by Durant Schoon, 2026-12-19: the main frame's initial title is the
  *  ApplicationName property (ZPlane).
  *
+ *  Modified by Durant Schoon, 2026-12-21: under the test-only system property
+ *  org.freeplane.test.hiddenframe=true there is no splash and the main frame is made
+ *  displayable and laid out but never shown.
+ *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
  *  the Free Software Foundation, either version 2 of the License, or
@@ -26,17 +30,24 @@ import java.awt.Container;
 import java.awt.EventQueue;
 import java.awt.GraphicsConfiguration;
 import java.awt.Toolkit;
+import java.awt.Window;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import javax.swing.CellRendererPane;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
+import javax.swing.RepaintManager;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.ToolTipManager;
@@ -91,6 +102,70 @@ import org.freeplane.view.swing.map.mindmapmode.MMapViewController;
 
 public class FreeplaneGUIStarter implements FreeplaneStarter {
 	private static boolean ARE_SURVEYS_ENABLED = false;
+
+	private static final class NeverShownFrame extends JFrame {
+		private static final long serialVersionUID = 1L;
+
+		NeverShownFrame(String title, GraphicsConfiguration graphicsConfiguration) {
+			super(title, graphicsConfiguration);
+		}
+
+		@Override
+		public boolean isShowing() {
+			return isDisplayable();
+		}
+	}
+
+	private static final class NeverShownFrameRepaintManager extends RepaintManager {
+		private final Window frame;
+		private final Set<Container> validateRootsToValidate = new LinkedHashSet<>();
+
+		NeverShownFrameRepaintManager(Window frame) {
+			this.frame = frame;
+		}
+
+		@Override
+		public synchronized void addInvalidComponent(JComponent invalidComponent) {
+			super.addInvalidComponent(invalidComponent);
+			final Container validateRoot = validateRootInNeverShownFrame(invalidComponent);
+			if (validateRoot != null && validateRootsToValidate.add(validateRoot)
+					&& validateRootsToValidate.size() == 1) {
+				EventQueue.invokeLater(this::validateCollectedRoots);
+			}
+		}
+
+		private Container validateRootInNeverShownFrame(Container invalidComponent) {
+			if (frame.isVisible())
+				return null;
+			Container validateRoot = null;
+			for (Container container = invalidComponent; container != null; container = container.getParent()) {
+				if (!container.isDisplayable() || container instanceof CellRendererPane)
+					return null;
+				if (validateRoot == null && container.isValidateRoot())
+					validateRoot = container;
+				if (container == frame)
+					return validateRoot;
+				if (container instanceof Window || validateRoot != null && !container.isVisible())
+					return null;
+			}
+			return null;
+		}
+
+		private void validateCollectedRoots() {
+			final List<Container> validateRoots;
+			synchronized (this) {
+				validateRoots = new ArrayList<>(validateRootsToValidate);
+				validateRootsToValidate.clear();
+			}
+			validateRoots.forEach(Container::validate);
+		}
+	}
+
+	private static JFrame createNeverShownFrame(String title, GraphicsConfiguration graphicsConfiguration) {
+		final NeverShownFrame frame = new NeverShownFrame(title, graphicsConfiguration);
+		RepaintManager.setCurrentManager(new NeverShownFrameRepaintManager(frame));
+		return frame;
+	}
 
 	enum UserPropertiesStatus{
 	    CURRENT_VERSION_FOUND, OLD_VERSION_FOUND, NOT_FOUND
@@ -198,7 +273,9 @@ public class FreeplaneGUIStarter implements FreeplaneStarter {
 					final GraphicsConfiguration storedFrameGraphicsConfiguration = ApplicationViewController
 					    .getStoredFrameGraphicsConfiguration();
 					final String applicationName = applicationResourceController.getProperty("ApplicationName", "Freeplane");
-					final JFrame frame = storedFrameGraphicsConfiguration != null
+					final JFrame frame = UITools.MAIN_FRAME_HIDDEN
+							? createNeverShownFrame(applicationName, storedFrameGraphicsConfiguration)
+							: storedFrameGraphicsConfiguration != null
 							? new JFrame(applicationName, storedFrameGraphicsConfiguration)
 							: new JFrame(applicationName);
 					frame.setBounds(ApplicationViewController.getStoredFrameBounds(frame));
@@ -222,7 +299,7 @@ public class FreeplaneGUIStarter implements FreeplaneStarter {
 				}
 			});
 
-			if (!System.getProperty("org.freeplane.nosplash", "false").equals("true")) {
+			if (!System.getProperty("org.freeplane.nosplash", "false").equals("true") && !UITools.MAIN_FRAME_HIDDEN) {
 				SwingUtilities.invokeAndWait(new Runnable() {
 					@Override
 					public void run() {
@@ -324,6 +401,11 @@ public class FreeplaneGUIStarter implements FreeplaneStarter {
 				splash.dispose();
 				splash = null;
 				ToolTipManager.sharedInstance().setDismissDelay(12000);
+				if (UITools.MAIN_FRAME_HIDDEN) {
+					frame.addNotify();
+					frame.validate();
+					return;
+				}
 				frame.setVisible(true);
 				if (extendedState != frame.getExtendedState()) {
 					frame.setExtendedState(extendedState);
